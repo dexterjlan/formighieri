@@ -394,3 +394,117 @@ async function createMontagemProgFromDrop(worker, dateKey, targetProgramacaoId =
     }
 }
 
+const MONTAGEM_PROG_ASSISTANCE_CALENDAR_STATUSES = ['AwaitingScheduling', 'Scheduled', 'Execution'];
+
+function montagemProgAssistanceScheduledDateKey(scheduledAt) {
+    if (!scheduledAt) return '';
+    const date = new Date(scheduledAt);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toISOString().slice(0, 10);
+}
+
+function mapAssistanceRequestToMontagemProgEntry(row) {
+    if (!row) return null;
+    const scheduledKey = montagemProgAssistanceScheduledDateKey(row.scheduledAt);
+    if (!scheduledKey) return null;
+
+    const assistanceId = Number(row.id);
+    if (!assistanceId) return null;
+
+    const installers = [];
+    const montadorId = Number(row.montadorId);
+    if (montadorId) {
+        installers.push({
+            installerId: montadorId,
+            installer: row.montador || { id: montadorId, name: getMontagemProgMontadorName(montadorId) }
+        });
+    }
+
+    const cabinetMakers = [];
+    const cabinetMakerId = Number(row.cabinetMakerId);
+    if (cabinetMakerId) {
+        cabinetMakers.push({
+            cabinetMakerId,
+            cabinetMaker: row.cabinetMaker || { id: cabinetMakerId, name: getMontagemProgMarceneiroName(cabinetMakerId) }
+        });
+    }
+
+    return {
+        id: -assistanceId,
+        montagemProgKind: 'assistance',
+        assistanceRequestId: assistanceId,
+        startDate: scheduledKey,
+        endDate: scheduledKey,
+        client: row.client || null,
+        order: row.order || null,
+        installers,
+        cabinetMakers,
+        observation: String(row.description || '').trim()
+    };
+}
+
+async function loadMontagemProgAssistanceForWeek(weekStartKey = getMontagemProgWeekStartKey(), updateCache = true) {
+    const weekEndKey = montagemProgToDateKey(montagemProgAddDays(montagemProgParseDateKey(weekStartKey), 6));
+
+    const select = `
+        id, description, status, scheduledAt, montadorId, cabinetMakerId,
+        client:Client(id, name),
+        order:salesOrders(id, orderCode),
+        montador:Installer(id, name),
+        cabinetMaker:CabinetMaker(id, name)
+    `;
+
+    const { data, error } = await supabaseClient
+        .from('AssistanceRequest')
+        .select(select)
+        .in('status', MONTAGEM_PROG_ASSISTANCE_CALENDAR_STATUSES)
+        .not('scheduledAt', 'is', null);
+
+    if (error) {
+        if (/AssistanceRequest|scheduledAt|schema cache|does not exist/i.test(error.message || '')) {
+            if (updateCache) montagemProgAssistanceCache = [];
+            return [];
+        }
+        console.error('loadMontagemProgAssistanceForWeek:', error);
+        if (updateCache) montagemProgAssistanceCache = [];
+        return [];
+    }
+
+    const entries = (data || [])
+        .map(mapAssistanceRequestToMontagemProgEntry)
+        .filter(entry => entry
+            && entry.startDate >= weekStartKey
+            && entry.startDate <= weekEndKey);
+
+    if (updateCache) montagemProgAssistanceCache = entries;
+    return entries;
+}
+
+async function openMontagemProgAssistanceFromCalendar(assistanceRequestId) {
+    const key = Number(assistanceRequestId);
+    if (!key || typeof openAssistanceForm !== 'function') return;
+
+    const select = `
+        id, clientId, orderId, addrId, isWarranty, description, status, totalValue,
+        quoteFilePath, quoteFileName, scheduledAt, finishedAt, montadorId, cabinetMakerId, createdAt,
+        client:Client(id, name), order:salesOrders(id, orderCode),
+        montador:Installer(id, name), cabinetMaker:CabinetMaker(id, name)
+    `;
+
+    const { data, error } = await supabaseClient
+        .from('AssistanceRequest')
+        .select(select)
+        .eq('id', key)
+        .maybeSingle();
+
+    if (error || !data) {
+        alertAppDialog(error?.message || 'Assistência não encontrada.');
+        return;
+    }
+
+    await openAssistanceForm(data, { returnTo: 'gestao' });
+}
+
+window.loadMontagemProgAssistanceForWeek = loadMontagemProgAssistanceForWeek;
+window.openMontagemProgAssistanceFromCalendar = openMontagemProgAssistanceFromCalendar;
+

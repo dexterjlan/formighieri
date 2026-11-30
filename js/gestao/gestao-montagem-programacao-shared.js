@@ -17,7 +17,11 @@ const MONTAGEM_PROG_CREW_PALETTE = [
 
 let montagemProgWeekAnchor = startOfWeekMonday(new Date());
 let montagemProgCache = [];
+let montagemProgAssistanceCache = [];
 let montagemProgWorkerFilter = null;
+
+const MONTAGEM_PROG_ASSISTANCE_BAR_FROM = '#6b7280';
+const MONTAGEM_PROG_ASSISTANCE_BAR_TO = '#9ca3af';
 let editingMontagemProgId = null;
 let montagemProgResizeState = null;
 let montagemProgDragWorker = null;
@@ -102,7 +106,7 @@ function getMontagemProgMontadorName(montadorId) {
     const fromCache = (gestaoMontadoresCache || []).find(item => Number(item.id) === Number(montadorId));
     if (fromCache?.name) return fromCache.name;
 
-    for (const prog of montagemProgCache) {
+    for (const prog of getMontagemProgCalendarEntries()) {
         const montador = getMontagemProgMontadores(prog).find(item => Number(item.id) === Number(montadorId));
         if (montador?.name) return montador.name;
     }
@@ -183,7 +187,7 @@ function getMontagemProgMarceneiroName(cabinetMakerId) {
     const fromCache = (cabinetMakersCache || []).find(item => Number(item.id) === Number(cabinetMakerId));
     if (fromCache?.name) return fromCache.name;
 
-    for (const prog of montagemProgCache) {
+    for (const prog of getMontagemProgCalendarEntries()) {
         const marceneiro = getMontagemProgMarceneiros(prog).find(item => Number(item.id) === Number(cabinetMakerId));
         if (marceneiro?.name) return marceneiro.name;
     }
@@ -243,9 +247,28 @@ function montagemProgWorkerMatchesFilter(prog, filter) {
     );
 }
 
+function isMontagemProgAssistanceEntry(prog) {
+    return prog?.montagemProgKind === 'assistance';
+}
+
+function getMontagemProgAssistanceBarStyle() {
+    return `--montagem-prog-bar-from: ${MONTAGEM_PROG_ASSISTANCE_BAR_FROM}; --montagem-prog-bar-to: ${MONTAGEM_PROG_ASSISTANCE_BAR_TO};`;
+}
+
+function getMontagemProgCalendarEntries() {
+    return [...montagemProgCache, ...montagemProgAssistanceCache];
+}
+
+function findMontagemProgCalendarEntry(programacaoId) {
+    const key = Number(programacaoId);
+    if (!key) return null;
+    return getMontagemProgCalendarEntries().find(item => Number(item.id) === key) || null;
+}
+
 function getMontagemProgVisibleProgramacoes() {
-    if (!montagemProgWorkerFilter) return montagemProgCache;
-    return montagemProgCache.filter(prog => montagemProgWorkerMatchesFilter(prog, montagemProgWorkerFilter));
+    const entries = getMontagemProgCalendarEntries();
+    if (!montagemProgWorkerFilter) return entries;
+    return entries.filter(prog => montagemProgWorkerMatchesFilter(prog, montagemProgWorkerFilter));
 }
 
 function shiftMontagemProgDateKey(dateKey, days) {
@@ -330,6 +353,11 @@ function getMontagemProgBarClientLabel(prog) {
 }
 
 function getMontagemProgBarSummary(prog) {
+    if (isMontagemProgAssistanceEntry(prog)) {
+        return ['Assistência', getMontagemProgPrimaryCrewLabel(prog), getMontagemProgBarClientLabel(prog)]
+            .filter(part => part && part !== 'Montagem')
+            .join(' · ');
+    }
     const parts = [getMontagemProgPrimaryCrewLabel(prog), getMontagemProgBarClientLabel(prog)];
     const orderLabel = getMontagemProgOrderLabel(prog);
     if (orderLabel) parts.push(orderLabel);
@@ -359,7 +387,27 @@ function getMontagemProgTooltipRows(prog) {
     return rows;
 }
 
+function renderMontagemProgAssistanceTooltipHtml(prog) {
+    const rows = getMontagemProgTooltipRows(prog);
+    return `
+        <div class="calendar-event-tooltip calendar-event-tooltip--montagem">
+            <div class="calendar-event-tooltip__badge">Assistência</div>
+            <dl class="calendar-event-tooltip__rows">
+                ${rows.map(([label, value]) => `
+                    <div class="calendar-event-tooltip__row">
+                        <dt>${escapeHtml(label)}</dt>
+                        <dd>${escapeHtml(value)}</dd>
+                    </div>
+                `).join('')}
+            </dl>
+        </div>
+    `;
+}
+
 function renderMontagemProgTooltipHtml(prog) {
+    if (isMontagemProgAssistanceEntry(prog)) {
+        return renderMontagemProgAssistanceTooltipHtml(prog);
+    }
     const rows = getMontagemProgTooltipRows(prog);
 
     return `
@@ -417,7 +465,7 @@ function positionMontagemProgFloatingTooltip(anchorEl) {
 }
 
 function showMontagemProgFloatingTooltip(programacaoId, anchorEl) {
-    const prog = montagemProgCache.find(item => Number(item.id) === Number(programacaoId));
+    const prog = findMontagemProgCalendarEntry(programacaoId);
     if (!prog || !anchorEl) return;
 
     const tooltip = ensureMontagemProgFloatingTooltip();

@@ -108,6 +108,7 @@ let assistanceEditingRecord = null;
 let assistanceEditingStatus = ASSISTANCE_STATUS_OPEN;
 let assistanceFormReturnTo = 'requisicoes';
 let assistanceOrderId = null;
+let assistanceOrderCombobox = null;
 let assistanceOrderLocksAddress = false;
 let assistanceEventsBound = false;
 let assistanceQuoteDriveFile = null;
@@ -365,7 +366,7 @@ function syncAssistanceFormReadOnlyState(record = assistanceEditingRecord) {
         'assistance-description',
         'assistance-warranty',
         'btn-assistance-client-picker',
-        'btn-assistance-order-picker',
+        'assistance-order-search',
         'btn-assistance-order-clear',
         'btn-assistance-addr-picker',
         'btn-assistance-send-awaiting-scheduling'
@@ -804,6 +805,82 @@ function syncAssistanceAddressField() {
     }
 }
 
+function getAssistanceClientIdForOrderFilter() {
+    const clientId = Number(document.getElementById('assistance-client-id')?.value);
+    return Number.isFinite(clientId) && clientId > 0 ? clientId : null;
+}
+
+function assistanceOrderMatchesClientFilter(order, clientId) {
+    if (!clientId) return true;
+    const orderClientId = Number(order?.clientId) || Number(order?.client?.id);
+    return orderClientId === clientId;
+}
+
+function getAssistanceSelectedOrderCodeFromForm() {
+    if (assistanceOrderCombobox?.getSelectedOrderCode) {
+        const code = assistanceOrderCombobox.getSelectedOrderCode();
+        if (code) return code;
+    }
+    const order = assistanceOrderCombobox?.getSelectedOrder?.();
+    if (order?.orderCode) return String(order.orderCode).trim();
+    const raw = document.getElementById('assistance-order-search')?.value?.trim() || '';
+    if (!raw) return '';
+    return typeof parseOrderSearchComboboxFilterCode === 'function'
+        ? parseOrderSearchComboboxFilterCode(raw)
+        : raw.split('—')[0].split('–')[0].trim();
+}
+
+function destroyAssistanceOrderCombobox() {
+    if (assistanceOrderCombobox?.destroy) {
+        assistanceOrderCombobox.destroy();
+    }
+    assistanceOrderCombobox = null;
+}
+
+function initAssistanceOrderCombobox(selectedOrderId = null, selectedOrderCode = '') {
+    destroyAssistanceOrderCombobox();
+
+    const wrap = document.getElementById('assistance-order-wrap');
+    const input = document.getElementById('assistance-order-search');
+    const list = document.getElementById('assistance-order-list');
+    const hidden = document.getElementById('assistance-order-id');
+    if (!wrap || !input || !list || typeof mountOrderSearchCombobox !== 'function') return;
+
+    const readOnly = (assistanceEditingRecord?.status || assistanceEditingStatus) === ASSISTANCE_STATUS_CANCELLED;
+    input.disabled = readOnly;
+    input.readOnly = readOnly;
+    if (hidden) {
+        hidden.value = selectedOrderId ? String(selectedOrderId) : '';
+    }
+
+    assistanceOrderCombobox = mountOrderSearchCombobox({
+        wrap,
+        input,
+        list,
+        selectedOrderId: selectedOrderId ? Number(selectedOrderId) : null,
+        selectedOrderCode: selectedOrderCode || undefined,
+        filterOrders: pool => {
+            const clientId = getAssistanceClientIdForOrderFilter();
+            if (!clientId) return pool;
+            return (pool || []).filter(order => assistanceOrderMatchesClientFilter(order, clientId));
+        },
+        onSelect: order => {
+            if (hidden) hidden.value = order?.id ? String(order.id) : '';
+            if (order) {
+                void applyAssistanceOrder(order);
+            } else {
+                clearAssistanceOrder(false);
+            }
+        },
+        onClear: () => {
+            assistanceOrderId = null;
+            assistanceOrderLocksAddress = false;
+            if (hidden) hidden.value = '';
+            syncAssistanceAddressField();
+        }
+    });
+}
+
 function setAssistanceClient(client) {
     const nameInput = document.getElementById('assistance-client-name');
     const idInput = document.getElementById('assistance-client-id');
@@ -815,14 +892,27 @@ function setAssistanceClient(client) {
         clearAssistanceOrder(false);
         setAssistanceSelectedAddr(null);
     }
+    if (assistanceOrderCombobox?.reloadOrders) {
+        void assistanceOrderCombobox.reloadOrders();
+    }
+    const selected = assistanceOrderCombobox?.getSelectedOrder?.();
+    if (selected && nextId && !assistanceOrderMatchesClientFilter(selected, nextId)) {
+        clearAssistanceOrder(false);
+    }
     syncAssistanceAddressField();
 }
 
 function clearAssistanceOrder(clearAddress = true) {
     assistanceOrderId = null;
     assistanceOrderLocksAddress = false;
-    const orderInput = document.getElementById('assistance-order-code');
-    if (orderInput) orderInput.value = '';
+    const hidden = document.getElementById('assistance-order-id');
+    if (hidden) hidden.value = '';
+    if (assistanceOrderCombobox?.clear) {
+        assistanceOrderCombobox.clear();
+    } else {
+        const orderInput = document.getElementById('assistance-order-search');
+        if (orderInput) orderInput.value = '';
+    }
     if (clearAddress) setAssistanceSelectedAddr(null);
     syncAssistanceAddressField();
 }
@@ -860,8 +950,8 @@ async function applyAssistanceOrder(order) {
     }
 
     assistanceOrderId = Number(fullOrder.id);
-    const orderInput = document.getElementById('assistance-order-code');
-    if (orderInput) orderInput.value = fullOrder.orderCode || '';
+    const hidden = document.getElementById('assistance-order-id');
+    if (hidden) hidden.value = String(assistanceOrderId);
 
     const client = fullOrder.client || {};
     const nameInput = document.getElementById('assistance-client-name');
@@ -882,6 +972,7 @@ async function applyAssistanceOrder(order) {
 }
 
 function resetAssistanceForm() {
+    destroyAssistanceOrderCombobox();
     assistanceEditingId = null;
     assistanceEditingRecord = null;
     assistanceEditingStatus = ASSISTANCE_STATUS_OPEN;
@@ -1144,7 +1235,7 @@ function buildAssistanceStatusHistorySubtitle(record = assistanceEditingRecord) 
         || getAssistanceFormClient().name
         || '—';
     const orderCode = record?.order?.orderCode
-        || document.getElementById('assistance-order-code')?.value?.trim()
+        || getAssistanceSelectedOrderCodeFromForm()
         || '';
     const orderPart = orderCode ? ` · Pedido ${orderCode}` : '';
     return `Assistência #${assistanceId || '—'} · ${clientName}${orderPart}`;
@@ -1225,6 +1316,11 @@ async function openAssistanceForm(record = null, options = {}) {
             setAssistanceSelectedAddr(address);
         }
     }
+
+    initAssistanceOrderCombobox(
+        record?.orderId || assistanceOrderId,
+        record?.order?.orderCode || ''
+    );
 
     syncAssistanceAddressField();
     await ensureAssistanceAssigneeOptions();
@@ -1369,9 +1465,15 @@ function collectAssistanceForm() {
         return null;
     }
 
+    const selectedOrder = assistanceOrderCombobox?.getSelectedOrder?.();
+    const resolvedOrderId = Number(assistanceOrderId)
+        || Number(selectedOrder?.id)
+        || Number(document.getElementById('assistance-order-id')?.value)
+        || null;
+
     const payload = {
         clientId: client.id,
-        orderId: assistanceOrderId,
+        orderId: resolvedOrderId,
         addrId,
         isWarranty: warrantyValue === 'true',
         description
@@ -2055,13 +2157,6 @@ function bindAssistanceEvents() {
         document.getElementById('btn-assistance-client-picker')?.click();
     });
 
-    document.getElementById('btn-assistance-order-picker')?.addEventListener('click', () => {
-        if (typeof openOrderCodePicker !== 'function') return;
-        openOrderCodePicker({
-            clientInputId: 'assistance-client-name',
-            onSelect: order => applyAssistanceOrder(order)
-        });
-    });
     document.getElementById('btn-assistance-order-clear')?.addEventListener('click', () => {
         clearAssistanceOrder(false);
     });

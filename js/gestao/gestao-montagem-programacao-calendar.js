@@ -94,14 +94,12 @@ function assignMontagemProgLanes(programacoes, weekStartKey) {
 
         const crewKey = getMontagemProgCrewKey(prog);
 
+        // Só reutiliza faixa do mesmo montador/marceneiro (equipe); não mistura responsáveis na mesma linha.
         let targetLane = lanes.find(lane =>
-            lane.some(item => getMontagemProgCrewKey(item.prog) === crewKey)
+            lane.length
+            && getMontagemProgCrewKey(lane[0].prog) === crewKey
             && !montagemProgLaneHasPlacementOverlap(lane, placement)
         );
-
-        if (!targetLane) {
-            targetLane = lanes.find(lane => !montagemProgLaneHasPlacementOverlap(lane, placement));
-        }
 
         if (!targetLane) {
             targetLane = [];
@@ -410,24 +408,32 @@ function buildMontagemProgWeekGridMarkup(weekDateKeys, lanes, conflictMap, optio
         }).join('');
 
         const barsHtml = laneItems.map(({ prog, placement }) => {
+            const isAssistance = typeof isMontagemProgAssistanceEntry === 'function'
+                && isMontagemProgAssistanceEntry(prog);
             const crewKey = getMontagemProgCrewKey(prog);
             const hasConflict = conflictMap.has(prog.id);
-            const crewLabel = getMontagemProgPrimaryCrewLabel(prog);
+            const crewMembers = getMontagemProgCrewMembers(prog);
+            let crewLabel = getMontagemProgPrimaryCrewLabel(prog);
+            if (isAssistance && !crewMembers.length) crewLabel = 'Sem montador';
             const clientLabel = getMontagemProgBarClientLabel(prog);
             const barClass = [
                 'montagem-prog-bar',
-                'montagem-prog-bar--crew',
+                isAssistance ? 'montagem-prog-bar--assistance' : 'montagem-prog-bar--crew',
                 compact ? 'montagem-prog-bar--touch' : '',
                 hasConflict ? 'montagem-prog-bar--conflict' : ''
             ].filter(Boolean).join(' ');
 
-            const resizeStart = compact
+            const barStyle = isAssistance
+                ? getMontagemProgAssistanceBarStyle()
+                : getMontagemProgCrewBarStyle(crewKey);
+
+            const resizeStart = compact || isAssistance
                 ? ''
                 : `<button type="button" class="montagem-prog-bar-resize montagem-prog-bar-resize--start"
                         data-programacao-id="${prog.id}"
                         data-edge="start"
                         aria-label="Ajustar início"></button>`;
-            const resizeEnd = compact
+            const resizeEnd = compact || isAssistance
                 ? ''
                 : `<button type="button" class="montagem-prog-bar-resize montagem-prog-bar-resize--end"
                         data-programacao-id="${prog.id}"
@@ -437,16 +443,25 @@ function buildMontagemProgWeekGridMarkup(weekDateKeys, lanes, conflictMap, optio
             const metaHtml = compact
                 ? ''
                 : `<span class="montagem-prog-bar-meta">${escapeHtml(clientLabel)}</span>`;
+            const assistanceTagHtml = isAssistance
+                ? '<span class="montagem-prog-bar-tag">Assistência</span>'
+                : '';
+
+            const barBodyClass = isAssistance
+                ? 'montagem-prog-bar-body montagem-prog-bar-body--assistance'
+                : 'montagem-prog-bar-body';
 
             return `
                 <div class="${barClass}"
                     data-programacao-id="${prog.id}"
-                    style="${getMontagemProgCrewBarStyle(crewKey)} grid-row: 1; grid-column: ${placement.startCol} / span ${placement.span};">
+                    ${isAssistance ? 'data-montagem-assistance="1"' : ''}
+                    style="${barStyle} grid-row: 1; grid-column: ${placement.startCol} / span ${placement.span};">
                     ${resizeStart}
-                    <button type="button" class="montagem-prog-bar-body" data-programacao-id="${prog.id}"
-                        title="${escapeHtml([crewLabel, clientLabel].filter(Boolean).join(' · '))}">
+                    <button type="button" class="${barBodyClass}" data-programacao-id="${prog.id}"
+                        title="${escapeHtml([crewLabel, clientLabel, isAssistance ? 'Assistência' : ''].filter(Boolean).join(' · '))}">
                         <span class="montagem-prog-bar-montadores">${escapeHtml(crewLabel)}</span>
                         ${metaHtml}
+                        ${assistanceTagHtml}
                     </button>
                     ${resizeEnd}
                 </div>
@@ -477,7 +492,11 @@ function renderMontagemProgWeekGrid() {
     const weekStartKey = getMontagemProgWeekStartKey();
     const weekDateKeys = getMontagemProgWeekDateKeys();
     const visibleProgramacoes = getMontagemProgVisibleProgramacoes();
-    const conflictMap = buildMontagemProgConflictMap(montagemProgCache);
+    const conflictMap = buildMontagemProgConflictMap(
+        typeof getMontagemProgCalendarEntries === 'function'
+            ? getMontagemProgCalendarEntries()
+            : montagemProgCache
+    );
 
     renderMontagemProgConflicts(conflictMap);
 
@@ -610,7 +629,16 @@ function bindMontagemProgWeekInteractions(grid) {
             if (barBody?.dataset.programacaoId) {
                 event.preventDefault();
                 event.stopPropagation();
-                const prog = montagemProgCache.find(item => Number(item.id) === Number(barBody.dataset.programacaoId));
+                const prog = typeof findMontagemProgCalendarEntry === 'function'
+                    ? findMontagemProgCalendarEntry(barBody.dataset.programacaoId)
+                    : montagemProgCache.find(item => Number(item.id) === Number(barBody.dataset.programacaoId));
+                if (prog && typeof isMontagemProgAssistanceEntry === 'function' && isMontagemProgAssistanceEntry(prog)) {
+                    const assistanceId = Number(prog.assistanceRequestId);
+                    if (assistanceId && typeof openMontagemProgAssistanceFromCalendar === 'function') {
+                        void openMontagemProgAssistanceFromCalendar(assistanceId);
+                    }
+                    return;
+                }
                 if (prog) openMontagemProgModal(prog);
                 return;
             }
@@ -665,6 +693,12 @@ function bindMontagemProgWeekInteractions(grid) {
 
         const barBody = event.target.closest('.montagem-prog-bar-body');
         if (barBody) {
+            const moveProg = typeof findMontagemProgCalendarEntry === 'function'
+                ? findMontagemProgCalendarEntry(barBody.dataset.programacaoId)
+                : null;
+            if (moveProg && typeof isMontagemProgAssistanceEntry === 'function' && isMontagemProgAssistanceEntry(moveProg)) {
+                return;
+            }
             event.preventDefault();
             event.stopPropagation();
             startMontagemProgMoveBar(barBody, event);
@@ -767,8 +801,10 @@ function startMontagemProgResize(handle, event) {
 
     const programacaoId = Number(handle.dataset.programacaoId);
     const edge = handle.dataset.edge;
-    const prog = montagemProgCache.find(item => Number(item.id) === programacaoId);
-    if (!prog) return;
+    const prog = typeof findMontagemProgCalendarEntry === 'function'
+        ? findMontagemProgCalendarEntry(programacaoId)
+        : montagemProgCache.find(item => Number(item.id) === programacaoId);
+    if (!prog || (typeof isMontagemProgAssistanceEntry === 'function' && isMontagemProgAssistanceEntry(prog))) return;
 
     montagemProgResizeState = {
         programacaoId,
@@ -857,8 +893,10 @@ function startMontagemProgMoveBar(button, event) {
     if (isMontagemProgramacaoReadOnly()) return;
 
     const programacaoId = Number(button.dataset.programacaoId);
-    const prog = montagemProgCache.find(item => Number(item.id) === programacaoId);
-    if (!prog) return;
+    const prog = typeof findMontagemProgCalendarEntry === 'function'
+        ? findMontagemProgCalendarEntry(programacaoId)
+        : montagemProgCache.find(item => Number(item.id) === programacaoId);
+    if (!prog || (typeof isMontagemProgAssistanceEntry === 'function' && isMontagemProgAssistanceEntry(prog))) return;
 
     const startDt = new Date(prog.startDate + 'T00:00:00');
     const endDt = new Date(prog.endDate + 'T00:00:00');

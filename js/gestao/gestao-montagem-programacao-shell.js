@@ -14,6 +14,9 @@ async function loadMontagemProgramacaoView() {
     }
 
     await loadMontagemProgramacoesForWeek();
+    if (typeof loadMontagemProgAssistanceForWeek === 'function') {
+        await loadMontagemProgAssistanceForWeek();
+    }
     applyMontagemProgramacaoLayoutMode();
     renderMontagemProgWorkerFilter();
     if (!readOnly && !isMontagemProgTouchLayout()) {
