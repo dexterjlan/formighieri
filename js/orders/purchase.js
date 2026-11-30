@@ -102,6 +102,10 @@ function buildPurchaseRequisitionPrintMeta(record) {
         clientName: record?.clientName,
         orderCode: record?.orderCode,
         projectName: record?.projectName,
+        deliveryAddress: record?.deliveryAddress && typeof record.deliveryAddress === 'object'
+            ? record.deliveryAddress
+            : null,
+        deliveryAddressLabel: String(record?.deliveryAddressLabel || '').trim(),
         purchaseTypeLabel: purchaseTypeLabel || '—',
         designerName,
         ppcpName: fromImplementation ? String(record?.ppcpName || '').trim() : '',
@@ -112,12 +116,27 @@ function buildPurchaseRequisitionPrintMeta(record) {
     };
 }
 
-function printPurchaseTrackingLabelFromRecord(record) {
+async function printPurchaseTrackingLabelFromRecord(record) {
     if (typeof printPurchaseRequisitionSummary !== 'function') {
         alertAppDialog('Impressão indisponível.');
         return;
     }
-    printPurchaseRequisitionSummary(buildPurchaseRequisitionPrintMeta(record));
+    let printRecord = record;
+    if (!record?.deliveryAddress) {
+        try {
+            const deliveryAddress = await resolveCompraDeliveryAddressRecord(record);
+            if (deliveryAddress) {
+                printRecord = {
+                    ...record,
+                    deliveryAddress,
+                    deliveryAddressLabel: formatCompraDeliveryAddressLabel(deliveryAddress)
+                };
+            }
+        } catch (error) {
+            console.warn('printPurchaseTrackingLabelFromRecord address:', error);
+        }
+    }
+    printPurchaseRequisitionSummary(buildPurchaseRequisitionPrintMeta(printRecord));
 }
 let activeCompraThirdPartyDriveFile = null;
 let activeCompraModalReadOnly = false;
@@ -435,6 +454,78 @@ async function fetchImplementationForCompraContext({ implementationId, orderProj
     return result.data;
 }
 
+function normalizeCompraDeliveryAddressRecord(addrRecord) {
+    if (!addrRecord || typeof addrRecord !== 'object') return null;
+    return {
+        ...addrRecord,
+        labelName: String(addrRecord.labelName || addrRecord.label?.name || '').trim() || '—'
+    };
+}
+
+function formatCompraDeliveryAddressLabel(addrRecord) {
+    const addr = normalizeCompraDeliveryAddressRecord(addrRecord);
+    if (!addr) return '';
+    if (typeof formatAddrFullDisplay === 'function') {
+        return formatAddrFullDisplay(addr).trim();
+    }
+    return [addr.street, addr.number, addr.neighborhood, addr.city, addr.state]
+        .filter(Boolean)
+        .join(', ')
+        .trim();
+}
+
+async function resolveCompraDeliveryAddressRecord(record) {
+    if (!record || typeof fetchGestaoClientAddrs !== 'function') return null;
+
+    const assistanceId = Number(record.assistanceRequestId);
+    if (assistanceId) {
+        const { data, error } = await supabaseClient
+            .from('AssistanceRequest')
+            .select('addrId, address:addr(id, nickname, isPrimary, street, number, complement, neighborhood, city, state, postalCode, label:addrlabel!labelId(id, name))')
+            .eq('id', assistanceId)
+            .maybeSingle();
+
+        if (!error) {
+            if (data?.address) return normalizeCompraDeliveryAddressRecord(data.address);
+            const addrId = Number(data?.addrId);
+            if (addrId) {
+                return normalizeCompraDeliveryAddressRecord(
+                    await fetchGestaoClientAddrs(null, { addrId })
+                );
+            }
+        }
+    }
+
+    const orderProjectId = Number(record.orderProjectId);
+    if (!orderProjectId) return null;
+
+    const projectResult = await supabaseClient
+        .from('OrderProject')
+        .select('order:salesOrders(id, addrId)')
+        .eq('id', orderProjectId)
+        .maybeSingle();
+
+    if (projectResult.error?.message?.includes('addrId')) {
+        return null;
+    }
+    if (projectResult.error) {
+        console.warn('resolveCompraDeliveryAddressRecord:', projectResult.error);
+        return null;
+    }
+
+    const addrId = Number(projectResult.data?.order?.addrId);
+    if (!addrId) return null;
+
+    return normalizeCompraDeliveryAddressRecord(
+        await fetchGestaoClientAddrs(null, { addrId })
+    );
+}
+
+async function resolveCompraDeliveryAddressLabel(record) {
+    const addr = await resolveCompraDeliveryAddressRecord(record);
+    return formatCompraDeliveryAddressLabel(addr);
+}
+
 async function fetchAssistanceForCompraContext(assistanceRequestId) {
     const key = Number(assistanceRequestId);
     if (!key) return null;
@@ -573,6 +664,15 @@ async function enrichCompraRecord(record) {
         } catch (error) {
             console.warn('enrichCompraRecord thirdPartyDriveFile:', error);
         }
+    }
+
+    try {
+        enriched.deliveryAddress = await resolveCompraDeliveryAddressRecord(enriched);
+        enriched.deliveryAddressLabel = formatCompraDeliveryAddressLabel(enriched.deliveryAddress);
+    } catch (error) {
+        console.warn('enrichCompraRecord deliveryAddress:', error);
+        enriched.deliveryAddress = null;
+        enriched.deliveryAddressLabel = '';
     }
 
     return enriched;
@@ -1421,7 +1521,7 @@ function bindPurchaseEvents() {
         try {
             await ensurePurchaseTrackingCode(activeCompraRecord);
             populateCompraForm(activeCompraRecord);
-            printPurchaseTrackingLabelFromRecord(activeCompraRecord);
+            await printPurchaseTrackingLabelFromRecord(activeCompraRecord);
         } catch (error) {
             alertAppDialog(`Erro ao imprimir requisição: ${error.message}`);
         }

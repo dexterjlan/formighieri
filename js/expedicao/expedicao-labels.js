@@ -484,6 +484,48 @@ function requisitionSummaryPrintFieldBox(label, value) {
     </div>`;
 }
 
+function renderPurchaseRequisitionPrintAddressLine(parts) {
+    const items = (parts || []).map((part) => String(part || '').trim()).filter(Boolean);
+    if (!items.length) return '';
+    return `<p class="req-summary-print-address__line">${items
+        .map((part) => `<span class="req-summary-print-address__part">${escapeHtml(part)}</span>`)
+        .join('')}</p>`;
+}
+
+function renderPurchaseRequisitionPrintAddressBlock(addr) {
+    if (!addr || typeof addr !== 'object') return '';
+
+    const tipoLabel = [addr.labelName, addr.nickname]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean)
+        .join(' · ');
+    const principalLabel = addr.isPrimary ? 'Principal' : '';
+    const tipoLine = [tipoLabel, principalLabel].filter(Boolean).join(' — ');
+
+    const streetLine = [addr.street, addr.number, addr.complement, addr.neighborhood]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean);
+    const postalCode = typeof formatPostalCodeDisplay === 'function'
+        ? formatPostalCodeDisplay(addr.postalCode)
+        : String(addr.postalCode || '').trim();
+    const cityLine = [postalCode, addr.city, addr.state]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean);
+
+    if (!tipoLine && !streetLine.length && !cityLine.length) return '';
+
+    const lines = [
+        tipoLine ? renderPurchaseRequisitionPrintAddressLine([tipoLine]) : '',
+        renderPurchaseRequisitionPrintAddressLine(streetLine),
+        renderPurchaseRequisitionPrintAddressLine(cityLine)
+    ].filter(Boolean);
+
+    return `<div class="req-summary-print-obs req-summary-print-address">
+        <span class="req-summary-print-field__label">Endereço</span>
+        ${lines.join('')}
+    </div>`;
+}
+
 function buildPurchaseRequisitionSummaryPrintHtml(meta = {}) {
     const trackingCode = String(meta.trackingCode || '').trim();
     const requestId = Number(meta.requestId);
@@ -496,13 +538,25 @@ function buildPurchaseRequisitionSummaryPrintHtml(meta = {}) {
             : new Date().toLocaleString('pt-BR')
     );
 
+    let addressBlock = renderPurchaseRequisitionPrintAddressBlock(meta.deliveryAddress);
+    if (!addressBlock) {
+        const addressLabel = escapeHtml(String(meta.deliveryAddressLabel || '').trim());
+        if (addressLabel) {
+            addressBlock = `<div class="req-summary-print-obs req-summary-print-address">
+                <span class="req-summary-print-field__label">Endereço</span>
+                <p class="req-summary-print-obs__text">${addressLabel}</p>
+           </div>`;
+        }
+    }
+
     const fieldsHtml = [
+        requisitionSummaryPrintFieldBox('Cliente', meta.clientName),
+        requisitionSummaryPrintFieldBox('Projeto', meta.projectName),
+        addressBlock,
         requisitionSummaryPrintFieldBox('Requisição Nº', requestIdLabel),
         requisitionSummaryPrintFieldBox('Status', meta.status),
         requisitionSummaryPrintFieldBox('Motivo', meta.reasonName),
-        requisitionSummaryPrintFieldBox('Cliente', meta.clientName),
         requisitionSummaryPrintFieldBox('Pedido', meta.orderCode),
-        requisitionSummaryPrintFieldBox('Projeto', meta.projectName),
         requisitionSummaryPrintFieldBox('Tipo', meta.purchaseTypeLabel),
         meta.designerName ? requisitionSummaryPrintFieldBox('Projetista', meta.designerName) : '',
         meta.ppcpName ? requisitionSummaryPrintFieldBox('PPCP', meta.ppcpName) : '',
@@ -574,6 +628,22 @@ function printPurchaseRequisitionSummary(meta = {}) {
         .req-summary-print-field__label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.03em; color: #64748b; }
         .req-summary-print-field__value { font-size: 12px; font-weight: 600; word-break: break-word; }
         .req-summary-print-obs { grid-column: 1 / -1; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+        .req-summary-print-address { margin-top: 4px; }
+        .req-summary-print-address__line {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            font-size: 11px;
+            margin: 4px 0 0;
+            line-height: 1.45;
+            font-weight: 600;
+            color: #0f172a;
+        }
+        .req-summary-print-address__part + .req-summary-print-address__part::before {
+            content: ', ';
+            font-weight: 400;
+            color: #64748b;
+        }
         .req-summary-print-obs__text { font-size: 11px; margin: 4px 0 0; white-space: pre-wrap; line-height: 1.45; }
         .req-summary-print-tracking { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1; }
         .req-summary-print-barcode { width: 100%; max-width: 280px; height: auto; display: block; margin-top: 6px; }
