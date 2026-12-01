@@ -200,13 +200,28 @@ async function ensurePartRequestTrackingCode(record) {
     const id = Number(record?.id);
     if (!id || typeof generatePartRequestTrackingCode !== 'function') return '';
 
+    const { data: persisted, error: fetchError } = await supabaseClient
+        .from('PartRequest')
+        .select('trackingCode')
+        .eq('id', id)
+        .maybeSingle();
+    if (!fetchError && persisted) {
+        const fromDb = normalizeScannableTrackingCode(persisted.trackingCode);
+        if (fromDb) {
+            if (record) record.trackingCode = fromDb;
+            const cached = partRequestsCache.find(item => Number(item.id) === id);
+            if (cached) cached.trackingCode = fromDb;
+            return fromDb;
+        }
+    }
+
     const code = generatePartRequestTrackingCode();
     const now = new Date().toISOString();
     const { data, error } = await supabaseClient
         .from('PartRequest')
         .update({ trackingCode: code, updatedAt: now, updatedById: currentUser?.id || null })
         .eq('id', id)
-        .is('trackingCode', null)
+        .or('trackingCode.is.null,trackingCode.eq.')
         .select('trackingCode')
         .maybeSingle();
 
@@ -2122,7 +2137,7 @@ async function printPartRequestFromForm() {
     try {
         setPartRequestModalLoading(true, 'Gerando impressão...');
         const png = await partRequestDrawioExportPng();
-        printPartRequestDrawingPage(meta, png);
+        await printPartRequestDrawingPage(meta, png);
     } catch (error) {
         alertAppDialog(`Erro ao imprimir: ${error.message}`);
     } finally {

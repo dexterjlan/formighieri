@@ -344,7 +344,7 @@ function partRequestDrawioBuildPrintSheetHtml(meta = {}, options = {}) {
     const trackingBlock = isCompact && copyIndex === 1 && trackingCodeRaw
         ? `<div class="part-request-print-sheet__tracking" aria-label="Código de expedição">
             <span class="part-request-print-field__label">Código expedição (embarque / desembarque)</span>
-            <div class="part-request-print-qrcode" data-qr-text="${trackingCodeAttr}" data-qr-size="96"></div>
+            <div class="part-request-print-qrcode" data-qr-text="${trackingCodeAttr}" data-qr-size="104"></div>
             <p class="part-request-print-sheet__tracking-code">${row.trackingCode}</p>
            </div>`
         : '';
@@ -435,10 +435,25 @@ function partRequestDrawioEnsurePrintSurface() {
     return surface;
 }
 
+function resolvePartRequestQrcodeScriptUrl() {
+    if (typeof resolveExpeditionQrcodeScriptUrl === 'function') {
+        return resolveExpeditionQrcodeScriptUrl();
+    }
+    const bootstrap = document.querySelector('script[src*="bootstrap.js"]');
+    let base = '';
+    if (bootstrap?.src) {
+        base = bootstrap.src.replace(/\/js\/bootstrap\.js(\?.*)?$/, '');
+    } else {
+        const path = window.location.pathname.replace(/\/[^/]*$/, '');
+        base = `${window.location.origin}${path}`;
+    }
+    const version = typeof APP_CACHE_VERSION !== 'undefined' ? APP_CACHE_VERSION : Date.now();
+    return `${base}/js/vendor/qrcode.min.js?v=${encodeURIComponent(version)}`;
+}
+
 function partRequestDrawioLoadQrcodeScript() {
     if (typeof QRCode !== 'undefined') return Promise.resolve();
-    if (typeof resolveExpeditionQrcodeScriptUrl !== 'function') return Promise.resolve();
-    const url = resolveExpeditionQrcodeScriptUrl();
+    const url = resolvePartRequestQrcodeScriptUrl();
     return new Promise((resolve, reject) => {
         const existing = document.querySelector('script[data-part-request-qrcode]');
         if (existing) {
@@ -478,15 +493,20 @@ function partRequestDrawioApplyPrintQrcodes(surface) {
     });
 }
 
-function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
+async function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
     if (!imageDataUrl) {
         alertAppDialog('Não foi possível gerar a imagem para impressão.');
         return;
     }
 
+    try {
+        await partRequestDrawioLoadQrcodeScript();
+    } catch (error) {
+        console.warn('partRequestDrawioLoadQrcodeScript:', error);
+    }
+
     const surface = partRequestDrawioEnsurePrintSurface();
     surface.innerHTML = partRequestDrawioBuildPrintPageHtml(meta);
-    void partRequestDrawioLoadQrcodeScript().catch(() => {});
     surface.hidden = false;
     surface.removeAttribute('hidden');
     surface.removeAttribute('aria-hidden');
@@ -506,10 +526,11 @@ function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
     window.addEventListener('afterprint', cleanup);
 
     let printed = false;
-    const triggerPrint = () => {
+    const triggerPrint = async () => {
         if (printed) return;
         printed = true;
         partRequestDrawioApplyPrintQrcodes(surface);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         document.title = ' ';
         document.body.classList.add('part-request-print-active');
         window.print();
@@ -519,7 +540,7 @@ function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
         let settled = 0;
         const markSettled = () => {
             settled += 1;
-            if (settled >= images.length) triggerPrint();
+            if (settled >= images.length) void triggerPrint();
         };
         images.forEach(img => {
             let imgSettled = false;
@@ -539,7 +560,7 @@ function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
         return;
     }
 
-    triggerPrint();
+    await triggerPrint();
 }
 
 async function partRequestDrawioPrintWithXml(xml, meta) {
@@ -560,7 +581,7 @@ async function partRequestDrawioPrintWithXml(xml, meta) {
         await partRequestDrawioWaitReady();
         await partRequestDrawioWaitAfterLoad(900);
         const png = await partRequestDrawioExportPng('part-request-drawio-print-host');
-        printPartRequestDrawingPage(meta, png);
+        await printPartRequestDrawingPage(meta, png);
     } catch (error) {
         alertAppDialog(`Erro ao imprimir: ${error.message}`);
     } finally {
