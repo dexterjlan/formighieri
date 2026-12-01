@@ -840,9 +840,14 @@ html[data-theme="formighieri-sage"] .fm-dialog-icon--success {
     border-top-width: 1px;
 }
 
-.part-request-print-sheet--compact .part-request-print-barcode {
-    max-width: 150px;
+.part-request-print-sheet--compact .part-request-print-qrcode {
     margin-top: 1px;
+}
+
+.part-request-print-sheet--compact .part-request-print-qrcode img,
+.part-request-print-sheet--compact .part-request-print-qrcode canvas {
+    max-width: 88px;
+    height: auto;
 }
 
 .part-request-print-sheet--compact .part-request-print-sheet__tracking-code {
@@ -851,12 +856,15 @@ html[data-theme="formighieri-sage"] .fm-dialog-icon--success {
     line-height: 1.1;
 }
 
-.part-request-print-barcode {
-    width: 100%;
-    max-width: 220px;
-    height: auto;
-    display: block;
+.part-request-print-qrcode {
+    display: flex;
+    justify-content: center;
     margin: 4px auto 0;
+}
+
+.part-request-print-qrcode img,
+.part-request-print-qrcode canvas {
+    display: block;
 }
 
 .part-request-print-sheet__tracking-code {

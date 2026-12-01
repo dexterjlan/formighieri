@@ -5,6 +5,7 @@ function setSettingsNavActive(panelKey) {
         geral: document.getElementById('settings-nav-geral'),
         'activity-log': document.getElementById('settings-nav-activity-log'),
         'matrix-test': document.getElementById('settings-nav-matrix-test'),
+        'barcode-test': document.getElementById('settings-nav-barcode-test'),
         'import-pedido': document.getElementById('settings-nav-import-pedido'),
         'addr-label': document.getElementById('settings-nav-addr-label'),
         'calendar-event-types': document.getElementById('settings-nav-calendar-event-types'),
@@ -26,6 +27,7 @@ function setSettingsNavActive(panelKey) {
     document.getElementById('settings-general-panel')?.classList.toggle('hidden', panelKey !== 'geral');
     document.getElementById('settings-activity-log-panel')?.classList.toggle('hidden', panelKey !== 'activity-log');
     document.getElementById('settings-matrix-test-panel')?.classList.toggle('hidden', panelKey !== 'matrix-test');
+    document.getElementById('settings-barcode-test-panel')?.classList.toggle('hidden', panelKey !== 'barcode-test');
     document.getElementById('settings-import-pedido-panel')?.classList.toggle('hidden', panelKey !== 'import-pedido');
     document.getElementById('settings-addr-label-panel')?.classList.toggle('hidden', panelKey !== 'addr-label');
 

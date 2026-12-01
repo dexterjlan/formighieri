@@ -188,6 +188,7 @@ const SCRIPTS = [
     'js/admin/system-settings.js',
     'js/admin/activity-log-admin.js',
     'js/admin/matrix-test-admin.js',
+    'js/admin/barcode-test-settings.js',
     'js/admin/import-pedido-settings.js',
     'js/admin/addr-label-settings.js',
     'js/core/auth.js',

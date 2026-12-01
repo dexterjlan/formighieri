@@ -219,6 +219,10 @@ async function showSystemSettings(panelKey = 'geral') {
         await initMatrixTestAdminPanel();
         return;
     }
+    if (panelKey === 'barcode-test' && typeof initBarcodeTestSettingsPanel === 'function') {
+        await initBarcodeTestSettingsPanel();
+        return;
+    }
     if (panelKey === 'import-pedido' && typeof loadImportPedidoSettings === 'function') {
         await loadImportPedidoSettings();
         return;

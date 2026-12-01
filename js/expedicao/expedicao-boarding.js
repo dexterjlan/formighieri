@@ -459,7 +459,7 @@ function renderExpedicaoBoardingDetail(mount, detail) {
                     class="w-full text-sm bg-slate-900 text-white px-4 py-3.5 rounded-xl font-bold shadow-sm hover:bg-slate-800 min-h-[48px] touch-manipulation">
                     ${typeof renderExpeditionMobileBtnLabel === 'function' ? renderExpeditionMobileBtnLabel('barcode', 'Embarcar volume') : 'Embarcar volume'}
                 </button>
-                <p class="text-[10px] text-slate-400 text-center mt-2">Aponte a câmera para o código de barras da etiqueta.</p>
+                <p class="text-[10px] text-slate-400 text-center mt-2">Aponte a câmera para o QR Code da etiqueta (ou código de barras antigo).</p>
                 <motion-manual></motion-manual>`))
         .replace('<motion-manual>', `
                 <div class="hidden lg:block mt-4 pt-4 border-t border-slate-200">
@@ -827,6 +827,7 @@ function buildExpeditionBoardingScannerConfig() {
 
     if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
         config.formatsToSupport = [
+            Html5QrcodeSupportedFormats.QR_CODE,
             Html5QrcodeSupportedFormats.CODE_128,
             Html5QrcodeSupportedFormats.CODE_39
         ];

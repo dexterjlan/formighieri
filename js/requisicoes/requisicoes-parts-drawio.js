@@ -344,7 +344,7 @@ function partRequestDrawioBuildPrintSheetHtml(meta = {}, options = {}) {
     const trackingBlock = isCompact && copyIndex === 1 && trackingCodeRaw
         ? `<div class="part-request-print-sheet__tracking" aria-label="Código de expedição">
             <span class="part-request-print-field__label">Código expedição (embarque / desembarque)</span>
-            <svg class="part-request-print-barcode" data-barcode="${trackingCodeAttr}"></svg>
+            <div class="part-request-print-qrcode" data-qr-text="${trackingCodeAttr}" data-qr-size="96"></div>
             <p class="part-request-print-sheet__tracking-code">${row.trackingCode}</p>
            </div>`
         : '';
@@ -435,43 +435,45 @@ function partRequestDrawioEnsurePrintSurface() {
     return surface;
 }
 
-function partRequestDrawioLoadJsBarcodeScript() {
-    if (typeof JsBarcode !== 'undefined') return Promise.resolve();
-    if (typeof resolveExpeditionJsBarcodeScriptUrl !== 'function') return Promise.resolve();
-    const url = resolveExpeditionJsBarcodeScriptUrl();
+function partRequestDrawioLoadQrcodeScript() {
+    if (typeof QRCode !== 'undefined') return Promise.resolve();
+    if (typeof resolveExpeditionQrcodeScriptUrl !== 'function') return Promise.resolve();
+    const url = resolveExpeditionQrcodeScriptUrl();
     return new Promise((resolve, reject) => {
-        const existing = document.querySelector('script[data-part-request-jsbarcode]');
+        const existing = document.querySelector('script[data-part-request-qrcode]');
         if (existing) {
             existing.addEventListener('load', () => resolve(), { once: true });
-            existing.addEventListener('error', () => reject(new Error('JsBarcode')), { once: true });
+            existing.addEventListener('error', () => reject(new Error('QRCode')), { once: true });
             return;
         }
         const script = document.createElement('script');
         script.src = url;
         script.async = true;
-        script.dataset.partRequestJsbarcode = '1';
+        script.dataset.partRequestQrcode = '1';
         script.onload = () => resolve();
-        script.onerror = () => reject(new Error('JsBarcode'));
+        script.onerror = () => reject(new Error('QRCode'));
         document.head.appendChild(script);
     });
 }
 
-function partRequestDrawioApplyPrintBarcodes(surface) {
-    const nodes = surface?.querySelectorAll?.('.part-request-print-barcode[data-barcode]') || [];
-    if (!nodes.length || typeof JsBarcode === 'undefined') return;
+function partRequestDrawioApplyPrintQrcodes(surface) {
+    const nodes = surface?.querySelectorAll?.('.part-request-print-qrcode[data-qr-text]') || [];
+    if (!nodes.length || typeof QRCode === 'undefined') return;
     nodes.forEach(node => {
-        const code = String(node.getAttribute('data-barcode') || '').trim();
-        if (!code) return;
+        const text = String(node.getAttribute('data-qr-text') || '').trim();
+        if (!text) return;
+        const size = Number(node.getAttribute('data-qr-size')) || 96;
         try {
-            JsBarcode(node, code, {
-                format: 'CODE128',
-                displayValue: false,
-                margin: 4,
-                width: 1.4,
-                height: 44
+            node.innerHTML = '';
+            // eslint-disable-next-line no-new
+            new QRCode(node, {
+                text,
+                width: size,
+                height: size,
+                correctLevel: QRCode.CorrectLevel.M
             });
         } catch (error) {
-            console.warn('partRequestDrawioApplyPrintBarcodes:', error);
+            console.warn('partRequestDrawioApplyPrintQrcodes:', error);
         }
     });
 }
@@ -484,7 +486,7 @@ function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
 
     const surface = partRequestDrawioEnsurePrintSurface();
     surface.innerHTML = partRequestDrawioBuildPrintPageHtml(meta);
-    void partRequestDrawioLoadJsBarcodeScript().catch(() => {});
+    void partRequestDrawioLoadQrcodeScript().catch(() => {});
     surface.hidden = false;
     surface.removeAttribute('hidden');
     surface.removeAttribute('aria-hidden');
@@ -507,7 +509,7 @@ function printPartRequestDrawingPage(meta = {}, imageDataUrl = '') {
     const triggerPrint = () => {
         if (printed) return;
         printed = true;
-        partRequestDrawioApplyPrintBarcodes(surface);
+        partRequestDrawioApplyPrintQrcodes(surface);
         document.title = ' ';
         document.body.classList.add('part-request-print-active');
         window.print();

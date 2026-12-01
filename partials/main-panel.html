@@ -169,6 +169,7 @@
                             <button type="button" id="settings-nav-geral" class="app-nav-item app-nav-item--nested">Geral</button>
                             <button type="button" id="settings-nav-activity-log" class="app-nav-item app-nav-item--nested">Auditoria</button>
                             <button type="button" id="settings-nav-matrix-test" class="app-nav-item app-nav-item--nested">Matrix (teste)</button>
+                            <button type="button" id="settings-nav-barcode-test" class="app-nav-item app-nav-item--nested">Códigos de barras (teste)</button>
                             <button type="button" id="settings-nav-import-pedido" class="app-nav-item app-nav-item--nested">ImportPedido</button>
                             <button type="button" id="settings-nav-addr-label" class="app-nav-item app-nav-item--nested">Labels de endereço</button>
                             <div class="app-nav-branch">
@@ -789,6 +790,51 @@
                                         class="text-xs bg-white border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50 disabled:opacity-40">Próxima</button>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <div id="settings-barcode-test-panel" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="p-4 border-b border-slate-100 bg-slate-50/50">
+                            <h2 class="font-bold text-sm text-slate-900">Teste de códigos de barras</h2>
+                            <p class="text-xs text-slate-400 mt-1">
+                                Digite o mesmo código das etiquetas de volume da expedição (ex. <span class="font-mono text-[10px]">VOL-…</span>),
+                                pré-visualize e imprima amostras para calibrar impressora e leitor.
+                            </p>
+                        </div>
+                        <div class="p-4 md:p-5 space-y-4">
+                            <div class="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 mb-1" for="barcode-test-payload">Código (volume / expedição)</label>
+                                    <input type="text" id="barcode-test-payload" autocomplete="off" spellcheck="false"
+                                        class="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-amber-600 uppercase"
+                                        placeholder="VOL-ABCDEF012345">
+                                    <p id="barcode-test-payload-hint" class="text-[10px] text-slate-500 mt-1"></p>
+                                </div>
+                                <button type="button" id="barcode-test-generate-vol"
+                                    class="text-xs bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-lg font-semibold hover:bg-slate-50 whitespace-nowrap">
+                                    Gerar código VOL
+                                </button>
+                            </div>
+                            <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                                <input type="checkbox" id="barcode-test-include-qr" class="rounded border-slate-300 text-slate-900 focus:ring-amber-600">
+                                Incluir QR Code com o mesmo conteúdo
+                            </label>
+                            <p id="barcode-test-preview-status" class="text-[10px] text-slate-500"></p>
+                            <div id="barcode-test-preview-mount" class="space-y-4"></div>
+                            <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                                <button type="button" id="barcode-test-print"
+                                    class="text-xs bg-slate-900 text-white px-4 py-2 rounded-lg font-semibold hover:bg-slate-800">
+                                    Imprimir página de teste
+                                </button>
+                                <button type="button" id="barcode-test-refresh"
+                                    class="text-xs bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-lg font-semibold hover:bg-slate-50">
+                                    Atualizar prévia
+                                </button>
+                            </div>
+                            <p class="text-[10px] text-slate-400">
+                                Nas etiquetas do FGP, embarque e desembarque usam <strong>QR Code</strong> com o código VOL/RPP/RPC.
+                                CODE 128 e EAN abaixo servem só para comparar impressora/leitor.
+                            </p>
                         </div>
                     </div>
 

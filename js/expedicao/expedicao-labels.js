@@ -201,7 +201,8 @@ function renderExpeditionVolumeLabelHtml(vol) {
             <p class="volume-label__type">${entityType}</p>
             <p class="volume-label__entity">${entityLabel}</p>
             <p class="volume-label__addr">${addrText || '—'}</p>
-            <svg class="vol-barcode" data-barcode="${escapeExpeditionPrintAttr(volumeCode)}"></svg>
+            <div class="vol-qrcode" data-qr-text="${escapeExpeditionPrintAttr(volumeCode)}" data-qr-size="112"></div>
+            <p class="vol-qrcode-code">${escapeHtml(volumeCode)}</p>
         </section>
     `;
 }
@@ -219,6 +220,37 @@ function resolveExpeditionJsBarcodeScriptUrl() {
     const base = resolveExpeditionLabelsScriptBase();
     const version = typeof APP_CACHE_VERSION !== 'undefined' ? APP_CACHE_VERSION : Date.now();
     return `${base}/js/vendor/JsBarcode.all.min.js?v=${encodeURIComponent(version)}`;
+}
+
+function resolveExpeditionQrcodeScriptUrl() {
+    const base = resolveExpeditionLabelsScriptBase();
+    const version = typeof APP_CACHE_VERSION !== 'undefined' ? APP_CACHE_VERSION : Date.now();
+    return `${base}/js/vendor/qrcode.min.js?v=${encodeURIComponent(version)}`;
+}
+
+/** Script inline reutilizado nas janelas de impressão (etiquetas e requisições). */
+function buildExpeditionPrintQrcodeInlineScript() {
+    return `
+            function renderExpeditionPrintQrcodes() {
+                var selector = '.vol-qrcode[data-qr-text], .req-summary-print-qrcode[data-qr-text], .part-request-print-qrcode[data-qr-text]';
+                document.querySelectorAll(selector).forEach(function (node) {
+                    var text = node.getAttribute('data-qr-text') || '';
+                    if (!text || typeof QRCode === 'undefined') return;
+                    try {
+                        node.innerHTML = '';
+                        var size = Number(node.getAttribute('data-qr-size')) || 120;
+                        new QRCode(node, {
+                            text: text,
+                            width: size,
+                            height: size,
+                            correctLevel: QRCode.CorrectLevel.M
+                        });
+                    } catch (err) {
+                        console.error(err);
+                    }
+                });
+            }
+    `;
 }
 
 function openExpeditionLabelsPrintShell() {
@@ -286,7 +318,7 @@ function printExpeditionVolumeLabels(route, volumes, options = {}) {
         `class="driver-sheet${hasVolumeLabels ? ' driver-sheet--with-labels' : ''}"`
     );
 
-    const jsBarcodeUrl = resolveExpeditionJsBarcodeScriptUrl();
+    const qrcodeUrl = resolveExpeditionQrcodeScriptUrl();
 
     const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -349,8 +381,9 @@ function printExpeditionVolumeLabels(route, volumes, options = {}) {
         .volume-label__type { font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; margin: 0 0 2px; }
         .volume-label__entity { font-size: 11px; font-weight: 600; margin: 0 0 4px; line-height: 1.25; }
         .volume-label__addr { font-size: 9px; margin: 0 0 4px; white-space: pre-wrap; line-height: 1.25; color: #334155; }
-        .vol-barcode { width: 100%; height: auto; display: block; margin: 0 auto; }
-        .vol-barcode-fallback { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-align: center; margin: 4px 0 0; }
+        .vol-qrcode { display: flex; justify-content: center; margin: 4px auto 0; }
+        .vol-qrcode img, .vol-qrcode canvas { display: block; }
+        .vol-qrcode-code { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; font-family: ui-monospace, monospace; text-align: center; margin: 2px 0 0; }
         .print-toolbar {
             position: sticky; top: 0; z-index: 10;
             display: flex; gap: 8px; justify-content: center; align-items: center;
@@ -379,38 +412,13 @@ function printExpeditionVolumeLabels(route, volumes, options = {}) {
     </div>
     ${driverSheetHtml}
     ${volumeGrid}
-    <script src="${escapeExpeditionPrintAttr(jsBarcodeUrl)}"><\/script>
+    <script src="${escapeExpeditionPrintAttr(qrcodeUrl)}"><\/script>
     <script>
         (function () {
-            function renderBarcodes() {
-                document.querySelectorAll('.vol-barcode').forEach(function (node) {
-                    var code = node.getAttribute('data-barcode');
-                    if (!code) return;
-                    if (typeof JsBarcode !== 'undefined') {
-                        try {
-                            JsBarcode(node, code, {
-                                format: 'CODE128',
-                                width: 1.35,
-                                height: 34,
-                                margin: 1,
-                                displayValue: true,
-                                fontSize: 9,
-                                textMargin: 1
-                            });
-                            return;
-                        } catch (err) {
-                            console.error(err);
-                        }
-                    }
-                    var fallback = document.createElement('p');
-                    fallback.className = 'vol-barcode-fallback';
-                    fallback.textContent = code;
-                    node.replaceWith(fallback);
-                });
-            }
+            ${buildExpeditionPrintQrcodeInlineScript()}
 
             function doPrint() {
-                renderBarcodes();
+                renderExpeditionPrintQrcodes();
                 window.focus();
                 window.print();
             }
@@ -421,7 +429,7 @@ function printExpeditionVolumeLabels(route, volumes, options = {}) {
             });
 
             window.addEventListener('load', function () {
-                renderBarcodes();
+                renderExpeditionPrintQrcodes();
                 if (window.opener) {
                     try { window.opener.postMessage({ type: 'expedition-labels-ready' }, '*'); } catch (e) { /* ignore */ }
                 }
@@ -469,8 +477,8 @@ function renderRequisitionTrackingLabelHtml(meta = {}) {
             <p class="volume-label__type">${kind || 'Requisição'}</p>
             <p class="volume-label__entity">${title}</p>
             ${subtitle ? `<p class="volume-label__addr">${subtitle}</p>` : ''}
-            <svg class="vol-barcode" data-barcode="${escapeExpeditionPrintAttr(trackingCode)}"></svg>
-            <p class="vol-barcode-fallback">${escapeHtml(trackingCode)}</p>
+            <div class="vol-qrcode" data-qr-text="${escapeExpeditionPrintAttr(trackingCode)}" data-qr-size="128"></div>
+            <p class="vol-qrcode-code">${escapeHtml(trackingCode)}</p>
         </section>
     `;
 }
@@ -579,7 +587,7 @@ function buildPurchaseRequisitionSummaryPrintHtml(meta = {}) {
     const trackingBlock = trackingCode
         ? `<div class="req-summary-print-tracking" aria-label="Código de expedição">
             <span class="req-summary-print-field__label">Código expedição (embarque / desembarque)</span>
-            <svg class="req-summary-print-barcode" data-barcode="${escapeExpeditionPrintAttr(trackingCode)}"></svg>
+            <div class="req-summary-print-qrcode" data-qr-text="${escapeExpeditionPrintAttr(trackingCode)}" data-qr-size="140"></div>
             <p class="req-summary-print-tracking__code">${escapeHtml(trackingCode)}</p>
            </div>`
         : '';
@@ -609,7 +617,7 @@ function printPurchaseRequisitionSummary(meta = {}) {
         alertAppDialog('Permita pop-ups para imprimir.');
         return;
     }
-    const jsBarcodeUrl = resolveExpeditionJsBarcodeScriptUrl();
+    const qrcodeUrl = resolveExpeditionQrcodeScriptUrl();
     const bodyHtml = buildPurchaseRequisitionSummaryPrintHtml(meta);
     const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -646,7 +654,8 @@ function printPurchaseRequisitionSummary(meta = {}) {
         }
         .req-summary-print-obs__text { font-size: 11px; margin: 4px 0 0; white-space: pre-wrap; line-height: 1.45; }
         .req-summary-print-tracking { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1; }
-        .req-summary-print-barcode { width: 100%; max-width: 280px; height: auto; display: block; margin-top: 6px; }
+        .req-summary-print-qrcode { display: flex; justify-content: flex-start; margin-top: 6px; }
+        .req-summary-print-qrcode img, .req-summary-print-qrcode canvas { display: block; }
         .req-summary-print-tracking__code { font-size: 12px; font-weight: 700; font-family: ui-monospace, monospace; letter-spacing: 0.06em; margin: 6px 0 0; }
         .req-summary-print-sheet__printed-at { font-size: 10px; color: #64748b; margin: 12px 0 0; }
         .print-toolbar { text-align: center; padding: 0 0 12px; }
@@ -657,15 +666,11 @@ function printPurchaseRequisitionSummary(meta = {}) {
 <body>
     <div class="print-toolbar"><button type="button" onclick="window.print()">Imprimir</button></div>
     <div class="req-summary-print-page">${bodyHtml}</div>
-    <script src="${escapeExpeditionPrintAttr(jsBarcodeUrl)}"><\/script>
+    <script src="${escapeExpeditionPrintAttr(qrcodeUrl)}"><\/script>
     <script>
         (function () {
-            document.querySelectorAll('.req-summary-print-barcode[data-barcode]').forEach(function (node) {
-                var code = node.getAttribute('data-barcode') || '';
-                if (code && typeof JsBarcode !== 'undefined') {
-                    try { JsBarcode(node, code, { format: 'CODE128', displayValue: true, margin: 6, width: 1.6, height: 52 }); } catch (e) {}
-                }
-            });
+            ${buildExpeditionPrintQrcodeInlineScript()}
+            renderExpeditionPrintQrcodes();
         })();
     <\/script>
 </body>
@@ -687,7 +692,7 @@ function printRequisitionTrackingLabel(meta = {}) {
         alertAppDialog('Permita pop-ups para imprimir.');
         return;
     }
-    const jsBarcodeUrl = resolveExpeditionJsBarcodeScriptUrl();
+    const qrcodeUrl = resolveExpeditionQrcodeScriptUrl();
     const labelHtml = renderRequisitionTrackingLabelHtml(meta);
     const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -701,8 +706,9 @@ function printRequisitionTrackingLabel(meta = {}) {
         .volume-label__type { font-size: 9px; text-transform: uppercase; color: #64748b; margin: 0 0 4px; }
         .volume-label__entity { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
         .volume-label__addr { font-size: 10px; margin: 0 0 6px; color: #334155; }
-        .vol-barcode { width: 100%; height: auto; display: block; }
-        .vol-barcode-fallback { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-align: center; margin: 4px 0 0; }
+        .vol-qrcode { display: flex; justify-content: center; margin: 4px auto 0; }
+        .vol-qrcode img, .vol-qrcode canvas { display: block; }
+        .vol-qrcode-code { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; font-family: ui-monospace, monospace; text-align: center; margin: 4px 0 0; }
         .print-toolbar { text-align: center; padding: 8px; }
         .print-toolbar button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 0; background: #0f172a; color: #fff; cursor: pointer; }
         @media print { .print-toolbar { display: none; } }
@@ -711,15 +717,11 @@ function printRequisitionTrackingLabel(meta = {}) {
 <body>
     <div class="print-toolbar"><button type="button" onclick="window.print()">Imprimir</button></div>
     <div class="volume-labels-grid">${labelHtml}${labelHtml}</div>
-    <script src="${escapeExpeditionPrintAttr(jsBarcodeUrl)}"><\/script>
+    <script src="${escapeExpeditionPrintAttr(qrcodeUrl)}"><\/script>
     <script>
         (function () {
-            document.querySelectorAll('.vol-barcode[data-barcode]').forEach(function (node) {
-                var code = node.getAttribute('data-barcode') || '';
-                if (code && typeof JsBarcode !== 'undefined') {
-                    try { JsBarcode(node, code, { format: 'CODE128', displayValue: true, margin: 6, width: 1.5, height: 48 }); } catch (e) {}
-                }
-            });
+            ${buildExpeditionPrintQrcodeInlineScript()}
+            renderExpeditionPrintQrcodes();
         })();
     <\/script>
 </body>
@@ -738,3 +740,5 @@ window.isExpeditionRouteVolumeLabelEntityType = isExpeditionRouteVolumeLabelEnti
 window.filterExpeditionVolumesForRouteLabels = filterExpeditionVolumesForRouteLabels;
 window.printRequisitionTrackingLabel = printRequisitionTrackingLabel;
 window.printPurchaseRequisitionSummary = printPurchaseRequisitionSummary;
+window.resolveExpeditionQrcodeScriptUrl = resolveExpeditionQrcodeScriptUrl;
+window.buildExpeditionPrintQrcodeInlineScript = buildExpeditionPrintQrcodeInlineScript;

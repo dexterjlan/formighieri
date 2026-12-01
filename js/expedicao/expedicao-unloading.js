@@ -1396,6 +1396,7 @@ function buildExpeditionUnloadingScannerConfig() {
     };
     if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
         config.formatsToSupport = [
+            Html5QrcodeSupportedFormats.QR_CODE,
             Html5QrcodeSupportedFormats.CODE_128,
             Html5QrcodeSupportedFormats.CODE_39
         ];
