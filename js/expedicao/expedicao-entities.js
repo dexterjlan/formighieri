@@ -699,6 +699,95 @@ function normalizeExpeditionPurchaseRow(row) {
     return { ...row, order, orderId: getExpeditionPurchaseOrderId({ ...row, order }) };
 }
 
+function appendExpeditionStopItemClientOrder(detailParts, row) {
+    if (!detailParts || !row) return;
+    const clientName = String(
+        row?.client?.name
+            || row?.order?.client?.name
+            || getExpeditionPurchaseClientName(row)
+            || ''
+    ).trim();
+    const orderCode = String(
+        row?.order?.orderCode
+            || row?.orderProject?.order?.orderCode
+            || ''
+    ).trim();
+    if (clientName) detailParts.push(clientName);
+    if (orderCode) detailParts.push(`Pedido ${orderCode}`);
+}
+
+function formatExpeditionRouteStopItemPresentation(item, contextRow = null) {
+    const entityType = String(item?.entityType || '');
+    const row = contextRow || item?.metadata || {};
+    const itemMeta = item?.metadata || {};
+    const assistanceId = Number(row.assistanceRequestId ?? itemMeta.assistanceRequestId);
+    const detailParts = [];
+    let typeLine = getExpeditionEntityTypeLabel(entityType);
+
+    if ((entityType === 'Purchase' || entityType === 'PartRequest') && assistanceId > 0) {
+        typeLine = 'Assistência';
+        appendExpeditionStopItemClientOrder(detailParts, row);
+        if (entityType === 'PartRequest') {
+            const piece = String(row.pieceName || '').trim();
+            if (piece) detailParts.push(piece);
+            detailParts.push('Peça');
+        } else {
+            detailParts.push('Compra');
+        }
+        const reqId = Number(item?.entityId || row.purchaseId || row.id);
+        if (reqId) detailParts.push(`Requisição ${reqId}`);
+    } else if (entityType === 'Assistance') {
+        appendExpeditionStopItemClientOrder(detailParts, row);
+        const sched = formatExpeditionAssistanceScheduledLabel(row);
+        if (sched) detailParts.push(sched);
+        const assistId = Number(row.id || item?.entityId);
+        if (assistId) detailParts.push(`Assistência ${assistId}`);
+    } else if (entityType === 'OrderProject') {
+        appendExpeditionStopItemClientOrder(detailParts, row);
+        const project = String(row.name || row.projectCode || getExpeditionOrderProjectLabel(row) || '').trim();
+        if (project) detailParts.push(project);
+    } else if (entityType === 'Pickup') {
+        const meta = itemMeta;
+        if (meta.orderCode) detailParts.push(`Pedido ${meta.orderCode}`);
+        else appendExpeditionStopItemClientOrder(detailParts, row);
+        if (meta.description) detailParts.push(meta.description);
+        if (meta.pickupCategory) detailParts.push(String(meta.pickupCategory));
+        const label = String(item?.label || '').trim();
+        if (label && !detailParts.length) detailParts.push(label);
+    } else if (entityType === 'Fueling') {
+        detailParts.push(row.name || itemMeta.fuelStationName || itemMeta.stationName
+            || String(item?.label || '').trim()
+            || `Posto #${item?.entityId || '—'}`);
+    } else {
+        const label = String(item?.label || '').trim();
+        if (label && !/^\d+$/.test(label) && label !== String(item?.entityId)) {
+            detailParts.push(label);
+        } else if (row && typeof formatExpeditionEntitySearchRowLabel === 'function' && entityType) {
+            const formatted = formatExpeditionEntitySearchRowLabel(row, entityType);
+            if (formatted) detailParts.push(formatted);
+        } else {
+            appendExpeditionStopItemClientOrder(detailParts, row);
+            detailParts.push(`Registro #${item?.entityId || '—'}`);
+        }
+    }
+
+    if (entityType !== 'Pickup' && entityType !== 'Fueling') {
+        const vol = Number(item?.volumeCount);
+        if (Number.isFinite(vol)) {
+            detailParts.push(`${vol} vol.`);
+        }
+    }
+    const tracking = String(item?.trackingCode || itemMeta.trackingCode || row?.trackingCode || '').trim();
+    if (tracking) {
+        detailParts.push(`Expedição ${tracking}`);
+    }
+
+    return {
+        typeLine,
+        detailLine: detailParts.filter(Boolean).join(' · ') || '—'
+    };
+}
+
 function isExpeditionPurchaseEmbedRetryError(message = '') {
     return /isSystem|relationship|embed|schema cache|requestObservation|description|projectStatus|OrderProjectStatus/i.test(message);
 }
@@ -2169,6 +2258,7 @@ window.resolveExpeditionEntityContext = resolveExpeditionEntityContext;
 window.searchExpeditionEntities = searchExpeditionEntities;
 window.getExpeditionPickTarget = getExpeditionPickTarget;
 window.formatExpeditionEntitySearchRowLabel = formatExpeditionEntitySearchRowLabel;
+window.formatExpeditionRouteStopItemPresentation = formatExpeditionRouteStopItemPresentation;
 window.renderExpeditionEntitySearchRowHtml = renderExpeditionEntitySearchRowHtml;
 window.renderExpeditionEntitySearchHeaderHtml = renderExpeditionEntitySearchHeaderHtml;
 window.buildAddrSnapshotFromRecord = buildAddrSnapshotFromRecord;

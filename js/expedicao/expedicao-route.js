@@ -381,6 +381,7 @@ async function buildWizardStateFromRoute(routeId) {
             const isRequisition = typeof isExpeditionRequisitionEntityType === 'function'
                 && isExpeditionRequisitionEntityType(item.entityType);
             return {
+                localItemId: `item-${item.id}-${Math.random().toString(36).slice(2, 7)}`,
                 entityType: item.entityType,
                 entityId: item.entityId,
                 label: item.entityLabel || '',

@@ -47,6 +47,7 @@ function expeditionWizardEntityAlreadyInRoute(entityType, entityId) {
 }
 
 function expedicaoWizardPrepareStopForPendingAddress(pendingAddr) {
+    if (expedicaoWizardState?.stopEditMode) return;
     const pendingKey = getExpeditionAddressStopMatchKey(pendingAddr);
     const current = getWizardCurrentStop();
     if (!current?.items?.length) return;
@@ -82,8 +83,238 @@ function createEmptyExpedicaoWizardState() {
         stops: [],
         currentStop: null,
         pendingItem: null,
+        stopEditMode: false,
+        stopsDisplayEnriched: false,
         maps: null
     };
+}
+
+function invalidateExpeditionWizardStopsDisplay() {
+    if (!expedicaoWizardState) return;
+    expedicaoWizardState.stopsDisplayEnriched = false;
+    (expedicaoWizardState.stops || []).forEach(stop => {
+        (stop.items || []).forEach(item => {
+            delete item._displayEnriched;
+            delete item.displayType;
+            delete item.displayDetail;
+        });
+    });
+}
+
+async function ensureExpeditionWizardStopsDisplayEnriched(options = {}) {
+    if (!expedicaoWizardState?.stops?.length) return;
+    const hasItems = expedicaoWizardState.stops.some(stop => stop.items?.length);
+    if (!hasItems) return;
+    if (!options.force && expedicaoWizardState.stopsDisplayEnriched) return;
+
+    const showOverlay = options.showOverlay !== false;
+    if (showOverlay) {
+        expedicaoRouteWizardOverlay?.setLoading(true, 'Carregando itens...');
+    }
+    try {
+        await Promise.all(
+            (expedicaoWizardState.stops || []).map(stop => enrichExpeditionWizardStopItemsForDisplay(stop))
+        );
+        expedicaoWizardState.stopsDisplayEnriched = true;
+    } finally {
+        if (showOverlay) {
+            expedicaoRouteWizardOverlay?.setLoading(false);
+        }
+    }
+}
+
+function nextExpeditionWizardItemLocalId() {
+    return `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function ensureExpeditionWizardStopItemLocalIds(stop) {
+    (stop?.items || []).forEach(item => {
+        if (!item.localItemId) {
+            item.localItemId = nextExpeditionWizardItemLocalId();
+        }
+    });
+}
+
+function isExpeditionWizardStopItemLabelWeak(item) {
+    const label = String(item?.label || '').trim();
+    if (!label) return true;
+    if (/^\d+$/.test(label)) return true;
+    if (label === String(item?.entityId)) return true;
+    return false;
+}
+
+function buildExpeditionWizardStopItemDisplay(item) {
+    if (typeof formatExpeditionRouteStopItemPresentation === 'function') {
+        return formatExpeditionRouteStopItemPresentation(item, item?.metadata || null);
+    }
+    const typeLine = typeof getExpeditionEntityTypeLabel === 'function'
+        ? getExpeditionEntityTypeLabel(item?.entityType)
+        : (item?.entityType || 'Item');
+    return { typeLine, detailLine: String(item?.label || item?.entityId || '—') };
+}
+
+function formatExpeditionWizardStopItemLine(item) {
+    const lines = getExpeditionWizardStopItemDisplayLines(item);
+    return `${lines.typeLine} — ${lines.detailLine}`;
+}
+
+function getExpeditionWizardStopItemDisplayLines(item) {
+    const built = buildExpeditionWizardStopItemDisplay(item);
+    return {
+        typeLine: item?.displayType || built.typeLine,
+        detailLine: item?.displayDetail || built.detailLine
+    };
+}
+
+function renderExpeditionWizardStopItemHtml(item) {
+    const { typeLine, detailLine } = getExpeditionWizardStopItemDisplayLines(item);
+    return `<div class="min-w-0">
+        <p class="text-[11px] font-semibold text-slate-800">${escapeHtml(typeLine)}</p>
+        <p class="text-[11px] text-slate-600 leading-snug mt-0.5">${escapeHtml(detailLine)}</p>
+    </div>`;
+}
+
+function renderExpeditionWizardStopItemCompactHtml(item) {
+    return renderExpeditionWizardStopItemHtml(item);
+}
+
+async function enrichExpeditionWizardStopItemsForDisplay(stop) {
+    if (!stop?.items?.length) return;
+    ensureExpeditionWizardStopItemLocalIds(stop);
+
+    await Promise.all(stop.items.map(async (item) => {
+        if (item._displayEnriched) return;
+
+        const fallback = buildExpeditionWizardStopItemDisplay(item);
+
+        if (item.entityType === 'Pickup' || item.entityType === 'Fueling') {
+            item.displayType = fallback.typeLine;
+            item.displayDetail = fallback.detailLine;
+            item._displayEnriched = true;
+            return;
+        }
+
+        if (typeof resolveExpeditionEntityContext !== 'function') {
+            item.displayType = fallback.typeLine;
+            item.displayDetail = fallback.detailLine;
+            item._displayEnriched = true;
+            return;
+        }
+
+        try {
+            const ctx = await resolveExpeditionEntityContext(item.entityType, item.entityId);
+            let contextRow = ctx?.ok ? (ctx.meta || {}) : (item.metadata || {});
+
+            const assistanceId = Number(contextRow.assistanceRequestId ?? item.metadata?.assistanceRequestId);
+            if (ctx?.ok && assistanceId > 0) {
+                const assistCtx = await resolveExpeditionEntityContext('Assistance', assistanceId);
+                if (assistCtx?.ok && assistCtx.meta) {
+                    contextRow = {
+                        ...contextRow,
+                        assistanceRequestId: assistanceId,
+                        client: assistCtx.meta.client || contextRow.client,
+                        order: assistCtx.meta.order || contextRow.order,
+                        scheduledAt: assistCtx.meta.scheduledAt ?? contextRow.scheduledAt
+                    };
+                }
+            }
+
+            const presentation = typeof formatExpeditionRouteStopItemPresentation === 'function'
+                ? formatExpeditionRouteStopItemPresentation(item, contextRow)
+                : fallback;
+            item.displayType = presentation.typeLine;
+            item.displayDetail = presentation.detailLine;
+            if (ctx?.ok && ctx.label && assistanceId <= 0) {
+                item.label = ctx.label;
+            }
+            item._displayEnriched = true;
+        } catch (error) {
+            console.warn('enrichExpeditionWizardStopItemsForDisplay:', error);
+            item.displayType = fallback.typeLine;
+            item.displayDetail = fallback.detailLine;
+            item._displayEnriched = true;
+        }
+    }));
+}
+
+function beginExpeditionWizardStopEdit(localId) {
+    if (!canRemoveExpeditionWizardStops()) return;
+    const stop = expedicaoWizardState?.stops?.find(entry => entry.localId === localId);
+    if (!stop) return;
+
+    captureExpeditionWizardDraftFieldsFromDom();
+    ensureExpeditionWizardStopItemLocalIds(stop);
+    expedicaoWizardState.currentStop = stop;
+    expedicaoWizardState.stopEditMode = true;
+    expedicaoWizardState.pendingItem = null;
+    expedicaoWizardState.step = 'edit-stop';
+    renderExpedicaoRouteWizard();
+}
+
+function finishExpeditionWizardStopEdit() {
+    const currentStop = getWizardCurrentStop();
+    if (!currentStop?.items?.length) {
+        alertAppDialog('Inclua ao menos um item na parada ou exclua a parada na tela anterior.');
+        return false;
+    }
+    expedicaoWizardState.currentStop = null;
+    expedicaoWizardState.stopEditMode = false;
+    expedicaoWizardState.step = 'meta';
+    renderExpedicaoRouteWizard();
+    return true;
+}
+
+function removeExpeditionWizardStopItem(stopLocalId, itemLocalId) {
+    const stop = expedicaoWizardState?.stops?.find(entry => entry.localId === stopLocalId);
+    if (!stop?.items?.length || !itemLocalId) return;
+
+    stop.items = stop.items.filter(item => item.localItemId !== itemLocalId);
+
+    if (expedicaoWizardState.maps?.url) {
+        expedicaoWizardState.maps.url = null;
+    }
+    invalidateExpeditionWizardStopsDisplay();
+}
+
+function assertPendingItemMatchesWizardStopEdit(pending) {
+    if (!expedicaoWizardState?.stopEditMode) return true;
+    const current = getWizardCurrentStop();
+    if (!current) return false;
+    const pendingKey = getExpeditionAddressStopMatchKey(pending?.addr);
+    const currentKey = getExpeditionAddressStopMatchKey(current.addr);
+    if (pendingKey && currentKey && pendingKey !== currentKey) {
+        alertAppDialog('Este item não pertence a este endereço. Escolha outro item ou use outra parada.');
+        return false;
+    }
+    return true;
+}
+
+function bindExpedicaoWizardEditStopInteractions(mount) {
+    if (!mount) return;
+    mount.querySelectorAll('.expedition-wizard-stop-item-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+            void (async () => {
+                const stopLocalId = btn.dataset.stopLocalId;
+                const itemLocalId = btn.dataset.itemLocalId;
+                if (!stopLocalId || !itemLocalId) return;
+                const stop = expedicaoWizardState?.stops?.find(entry => entry.localId === stopLocalId);
+                const item = stop?.items?.find(entry => entry.localItemId === itemLocalId);
+                const itemLabel = item?.label || 'este item';
+                const confirmed = typeof confirmAppDialog === 'function'
+                    ? await confirmAppDialog(`Remover ${itemLabel} desta parada?`)
+                    : window.confirm(`Remover ${itemLabel} desta parada?`);
+                if (!confirmed) return;
+                removeExpeditionWizardStopItem(stopLocalId, itemLocalId);
+                renderExpedicaoRouteWizard();
+            })();
+        });
+    });
+}
+
+function expeditionWizardPickStepBackFooterButton() {
+    return expedicaoWizardState?.stopEditMode
+        ? { id: 'expedition-wizard-back-edit-stop', label: 'Voltar' }
+        : { id: 'expedition-wizard-back-meta', label: 'Voltar' };
 }
 
 function renderExpeditionWizardStatusSelect(selected = 'Draft') {
@@ -487,6 +718,7 @@ function removeExpeditionWizardStop(localId) {
     if (expedicaoWizardState.currentStop?.localId === localId) {
         expedicaoWizardState.currentStop = null;
         expedicaoWizardState.pendingItem = null;
+        expedicaoWizardState.stopEditMode = false;
         if (expedicaoWizardState.step !== 'meta') {
             expedicaoWizardState.step = 'meta';
         }
@@ -495,6 +727,7 @@ function removeExpeditionWizardStop(localId) {
     if (expedicaoWizardState.maps?.url) {
         expedicaoWizardState.maps.url = null;
     }
+    invalidateExpeditionWizardStopsDisplay();
 }
 
 function bindExpedicaoWizardMetaStepInteractions(mount) {
@@ -509,6 +742,15 @@ function bindExpedicaoWizardMetaStepInteractions(mount) {
             if (!localId || !direction) return;
             moveExpedicaoWizardStop(localId, direction);
             renderExpedicaoRouteWizard();
+        });
+    });
+
+    mount.querySelectorAll('.expedition-wizard-stop-edit').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (btn.disabled) return;
+            const localId = btn.dataset.stopLocalId;
+            if (!localId) return;
+            beginExpeditionWizardStopEdit(localId);
         });
     });
 
@@ -571,7 +813,7 @@ function renderExpeditionWizardMapsSection() {
 }
 
 function renderExpedicaoWizardStopsSummary(options = {}) {
-    const { editableOrder = false, maxHeightClass = 'max-h-40', allowDelete = false } = options;
+    const { editableOrder = false, maxHeightClass = 'max-h-40', allowDelete = false, allowEdit = false } = options;
     const stops = expedicaoWizardState?.stops || [];
     if (!stops.length) {
         return '<p class="text-xs text-slate-400">Nenhuma parada adicionada ainda.</p>';
@@ -581,7 +823,8 @@ function renderExpedicaoWizardStopsSummary(options = {}) {
     if (editableOrder) {
         orderHint = '<p class="text-[10px] text-slate-400 mb-2">Use as setas para alterar a ordem das paradas.';
         if (allowDelete) {
-            orderHint += ' Para remover, use <strong class="font-semibold text-slate-600">Excluir</strong>.';
+            orderHint += ' Use <strong class="font-semibold text-slate-600">Editar</strong> para incluir ou remover itens';
+            orderHint += ' e <strong class="font-semibold text-slate-600">Excluir</strong> para remover a parada.';
         }
         orderHint += '</p>';
     }
@@ -598,11 +841,17 @@ function renderExpedicaoWizardStopsSummary(options = {}) {
                         data-stop-local-id="${escapeHtml(stop.localId)}" data-dir="1"${index === stops.length - 1 ? ' disabled' : ''} aria-label="Descer parada">↓</button>
                 </div>`
             : '';
-        const deleteControl = allowDelete
-            ? `<button type="button"
-                    class="expedition-wizard-stop-delete shrink-0 text-[10px] font-semibold text-red-700 bg-red-50 border border-red-200 px-2 py-1 rounded-lg hover:bg-red-100"
-                    data-stop-local-id="${escapeHtml(stop.localId)}"
-                    aria-label="Excluir parada ${index + 1}">Excluir</button>`
+        const stopActions = (allowEdit || allowDelete)
+            ? `<div class="flex flex-col gap-1 shrink-0">
+                ${allowEdit ? `<button type="button"
+                        class="expedition-wizard-stop-edit text-[10px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-2 min-h-[44px] rounded-lg hover:bg-indigo-100"
+                        data-stop-local-id="${escapeHtml(stop.localId)}"
+                        aria-label="Editar parada ${index + 1}">Editar</button>` : ''}
+                ${allowDelete ? `<button type="button"
+                        class="expedition-wizard-stop-delete text-[10px] font-semibold text-red-700 bg-red-50 border border-red-200 px-2.5 py-2 min-h-[44px] rounded-lg hover:bg-red-100"
+                        data-stop-local-id="${escapeHtml(stop.localId)}"
+                        aria-label="Excluir parada ${index + 1}">Excluir</button>` : ''}
+            </div>`
             : '';
         return `
                 <li class="text-[11px] border border-slate-200 rounded-lg p-2 bg-slate-50">
@@ -611,16 +860,15 @@ function renderExpedicaoWizardStopsSummary(options = {}) {
                         <div class="flex-1 min-w-0">
                             <p class="font-semibold text-slate-800">Parada ${index + 1}</p>
                             <p class="text-slate-600 whitespace-pre-wrap">${escapeHtml(formatExpeditionAddressOneLine(stop.addr))}</p>
-                            <ul class="mt-1 list-disc pl-4 text-slate-500">
+                            <ul class="mt-2 list-none space-y-2 pl-0">
                                 ${(stop.items || []).map(item => `
-                                    <li>${escapeHtml(item.label)} — ${
-                                        item.entityType === 'Pickup' ? 'Coleta'
-                                            : item.entityType === 'Fueling' ? 'Abastecimento'
-                                                : `${item.volumeCount} vol.`}</li>
+                                    <li class="rounded border border-slate-100 bg-white/80 px-2 py-1.5">
+                                        ${renderExpeditionWizardStopItemCompactHtml(item)}
+                                    </li>
                                 `).join('')}
                             </ul>
                         </div>
-                        ${deleteControl}
+                        ${stopActions}
                     </div>
                 </li>
             `;
@@ -634,12 +882,21 @@ async function renderExpedicaoRouteWizard() {
     if (!mount || !expedicaoWizardState) return;
 
     const step = expedicaoWizardState.step;
+    if (step === 'meta' || step === 'edit-stop') {
+        const showOverlay = step === 'edit-stop' || !expedicaoWizardState.stopsDisplayEnriched;
+        await ensureExpeditionWizardStopsDisplayEnriched({
+            showOverlay,
+            force: step === 'edit-stop' && !expedicaoWizardState.stopsDisplayEnriched
+        });
+    }
+
     const allowDeleteStops = canRemoveExpeditionWizardStops();
     const stopsSummary = step === 'meta'
         ? renderExpedicaoWizardStopsSummary({
             editableOrder: true,
             maxHeightClass: 'max-h-56',
-            allowDelete: allowDeleteStops
+            allowDelete: allowDeleteStops,
+            allowEdit: allowDeleteStops
         })
         : renderExpedicaoWizardStopsSummary();
 
@@ -726,9 +983,12 @@ async function renderExpedicaoRouteWizard() {
             expedicaoWizardState?.pickEntityType || ''
         );
         const searchHidden = pickupSelected;
+        const pickIntro = expedicaoWizardState.stopEditMode
+            ? 'Inclua um item nesta parada. Só é possível adicionar itens com o mesmo endereço da parada.'
+            : 'Escolha o tipo e o item. Cada parada tem um endereço; itens no mesmo endereço podem ficar na mesma parada. Endereço diferente vira nova parada automaticamente.';
         mount.innerHTML = `
             <div class="space-y-4">
-                <p class="text-xs text-slate-500">Escolha o tipo e o item. Cada parada tem um endereço; itens no mesmo endereço podem ficar na mesma parada. Endereço diferente vira nova parada automaticamente.</p>
+                <p class="text-xs text-slate-500">${pickIntro}</p>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-500 mb-1">Tipo</label>
@@ -774,12 +1034,57 @@ async function renderExpedicaoRouteWizard() {
             bindExpedicaoWizardFuelingRegisterForm();
         }
         syncExpedicaoWizardModalAuxChrome(false);
-        const footerButtons = [
-            { id: 'expedition-wizard-back-meta', label: 'Voltar' },
-            ...(pickupSelected ? [{ id: 'expedition-wizard-add-pickup-stop', label: 'Adicionar parada', primary: true }] : []),
-            ...(fuelingSelected ? [{ id: 'expedition-wizard-add-fueling-stop', label: 'Adicionar parada', primary: true }] : [])
-        ];
-        syncExpedicaoWizardFooter(footerButtons);
+        const pickBack = expeditionWizardPickStepBackFooterButton();
+        const editingStop = Boolean(expedicaoWizardState.stopEditMode);
+        syncExpedicaoWizardFooter([
+            pickBack,
+            ...(pickupSelected && !editingStop ? [{ id: 'expedition-wizard-add-pickup-stop', label: 'Adicionar parada', primary: true }] : []),
+            ...(fuelingSelected && !editingStop ? [{ id: 'expedition-wizard-add-fueling-stop', label: 'Adicionar parada', primary: true }] : [])
+        ]);
+        return;
+    }
+
+    if (step === 'edit-stop') {
+        const currentStop = getWizardCurrentStop();
+        const stopIndex = (expedicaoWizardState?.stops || []).findIndex(
+            stop => stop.localId === currentStop?.localId
+        );
+        const stopTitle = stopIndex >= 0 ? `Parada ${stopIndex + 1}` : 'Parada';
+        ensureExpeditionWizardStopItemLocalIds(currentStop);
+        const itemsHtml = (currentStop?.items || []).length
+            ? `<ul class="space-y-2 mt-3">
+                ${(currentStop.items || []).map(item => `
+                    <li class="flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                        <div class="flex-1 min-w-0">${renderExpeditionWizardStopItemHtml(item)}</div>
+                        <button type="button"
+                            class="expedition-wizard-stop-item-remove shrink-0 text-[10px] font-semibold text-red-700 border border-red-200 bg-red-50 px-2.5 py-2 min-h-[44px] rounded-lg hover:bg-red-100"
+                            data-stop-local-id="${escapeHtml(currentStop.localId)}"
+                            data-item-local-id="${escapeHtml(item.localItemId)}"
+                            aria-label="Remover item">Remover</button>
+                    </li>
+                `).join('')}
+            </ul>`
+            : '<p class="text-xs text-amber-700 mt-2">Nenhum item nesta parada. Inclua ao menos um antes de concluir.</p>';
+        mount.innerHTML = `
+            <div class="space-y-4">
+                <p class="text-xs text-slate-500">Edite os itens de <strong class="font-semibold text-slate-700">${escapeHtml(stopTitle)}</strong>. O endereço da parada não muda.</p>
+                <div class="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                    <p class="text-[11px] text-slate-700 whitespace-pre-wrap">${escapeHtml(formatExpeditionAddressOneLine(currentStop?.addr))}</p>
+                    ${itemsHtml}
+                </div>
+                <div>
+                    <p class="text-xs font-semibold text-slate-600 mb-1">Demais paradas</p>
+                    ${stopsSummary}
+                </div>
+            </div>
+        `;
+        syncExpedicaoWizardFooter([
+            { id: 'expedition-wizard-back-edit-stop', label: 'Voltar' },
+            { id: 'expedition-wizard-add-item-edit-stop', label: 'Incluir item', primary: true },
+            { id: 'expedition-wizard-done-edit-stop', label: 'Concluir edição' }
+        ]);
+        syncExpedicaoWizardModalAuxChrome(false);
+        bindExpedicaoWizardEditStopInteractions(mount);
         return;
     }
 
@@ -814,8 +1119,11 @@ async function renderExpedicaoRouteWizard() {
                         </div>`}
             </div>
         `;
+        const confirmBackBtn = expedicaoWizardState?.stopEditMode
+            ? { id: 'expedition-wizard-back-edit-stop', label: 'Voltar' }
+            : { id: 'expedition-wizard-back-pick', label: 'Voltar' };
         syncExpedicaoWizardFooter([
-            { id: 'expedition-wizard-back-pick', label: 'Voltar' },
+            confirmBackBtn,
             { id: 'expedition-wizard-confirm-item', label: 'Confirmar item', primary: true }
         ]);
         syncExpedicaoWizardModalAuxChrome(false);
@@ -889,12 +1197,13 @@ function bindExpedicaoWizardEntitySearch() {
         document.getElementById('expedition-wizard-fueling-panel')?.classList.toggle('hidden', !fueling);
         document.getElementById('expedition-wizard-search-panel')?.classList.toggle('hidden', hideSearch);
         document.getElementById('expedition-wizard-search-field-wrap')?.classList.toggle('hidden', hideSearch);
-        const footerButtons = [
-            { id: 'expedition-wizard-back-meta', label: 'Voltar' },
-            ...(pickup ? [{ id: 'expedition-wizard-add-pickup-stop', label: 'Adicionar parada', primary: true }] : []),
-            ...(fueling ? [{ id: 'expedition-wizard-add-fueling-stop', label: 'Adicionar parada', primary: true }] : [])
-        ];
-        syncExpedicaoWizardFooter(footerButtons);
+        const pickBack = expeditionWizardPickStepBackFooterButton();
+        const editingStop = Boolean(expedicaoWizardState.stopEditMode);
+        syncExpedicaoWizardFooter([
+            pickBack,
+            ...(pickup && !editingStop ? [{ id: 'expedition-wizard-add-pickup-stop', label: 'Adicionar parada', primary: true }] : []),
+            ...(fueling && !editingStop ? [{ id: 'expedition-wizard-add-fueling-stop', label: 'Adicionar parada', primary: true }] : [])
+        ]);
         if (fueling) {
             if (expedicaoWizardState.fuelingRegisterOpen == null) {
                 expedicaoWizardState.fuelingRegisterOpen = false;
@@ -1082,6 +1391,9 @@ function notifyExpeditionWizardMergedIntoExistingStop(stop) {
 
 /** @returns {boolean} true se o item entrou em parada já existente (não é “outro item” na parada atual). */
 function ensureWizardCurrentStopFromPendingItem(pendingItem) {
+    if (expedicaoWizardState?.stopEditMode) {
+        return false;
+    }
     const pendingKey = getExpeditionAddressStopMatchKey(pendingItem?.addr);
     let current = getWizardCurrentStop();
 
@@ -1124,6 +1436,7 @@ async function handleExpedicaoWizardAction(actionId) {
         if (!syncExpeditionWizardMetaFromDom()) return;
         expedicaoWizardState.currentStop = null;
         expedicaoWizardState.pendingItem = null;
+        expedicaoWizardState.stopEditMode = false;
         expedicaoWizardState.step = 'pick-item';
         renderExpedicaoRouteWizard();
         return;
@@ -1140,8 +1453,35 @@ async function handleExpedicaoWizardAction(actionId) {
     }
 
     if (actionId === 'expedition-wizard-back-meta') {
+        expedicaoWizardState.stopEditMode = false;
+        expedicaoWizardState.currentStop = null;
+        expedicaoWizardState.pendingItem = null;
         expedicaoWizardState.step = 'meta';
         renderExpedicaoRouteWizard();
+        return;
+    }
+
+    if (actionId === 'expedition-wizard-back-edit-stop') {
+        expedicaoWizardState.pendingItem = null;
+        if (expedicaoWizardState.step === 'edit-stop') {
+            expedicaoWizardState.stopEditMode = false;
+            expedicaoWizardState.currentStop = null;
+            expedicaoWizardState.step = 'meta';
+        } else {
+            expedicaoWizardState.step = 'edit-stop';
+        }
+        renderExpedicaoRouteWizard();
+        return;
+    }
+
+    if (actionId === 'expedition-wizard-add-item-edit-stop') {
+        expedicaoWizardState.step = 'pick-item';
+        renderExpedicaoRouteWizard();
+        return;
+    }
+
+    if (actionId === 'expedition-wizard-done-edit-stop') {
+        finishExpeditionWizardStopEdit();
         return;
     }
 
@@ -1170,6 +1510,7 @@ async function handleExpedicaoWizardAction(actionId) {
                 notifyExpeditionWizardMergedIntoExistingStop(currentStop);
             }
             currentStop.items.push({
+                localItemId: nextExpeditionWizardItemLocalId(),
                 entityType: ctx.entityType,
                 entityId: ctx.entityId,
                 label: ctx.label,
@@ -1177,8 +1518,10 @@ async function handleExpedicaoWizardAction(actionId) {
                 volumes: [],
                 metadata: ctx.metadata || {}
             });
+            invalidateExpeditionWizardStopsDisplay();
             expedicaoWizardState.currentStop = null;
             expedicaoWizardState.fuelingStationId = null;
+            expedicaoWizardState.stopEditMode = false;
             expedicaoWizardState.step = 'meta';
             renderExpedicaoRouteWizard();
         } finally {
@@ -1205,6 +1548,7 @@ async function handleExpedicaoWizardAction(actionId) {
                 notifyExpeditionWizardMergedIntoExistingStop(currentStop);
             }
             currentStop.items.push({
+                localItemId: nextExpeditionWizardItemLocalId(),
                 entityType: ctx.entityType,
                 entityId: ctx.entityId,
                 label: ctx.label,
@@ -1212,8 +1556,10 @@ async function handleExpedicaoWizardAction(actionId) {
                 volumes: [],
                 metadata: ctx.metadata || {}
             });
+            invalidateExpeditionWizardStopsDisplay();
             expedicaoWizardState.currentStop = null;
             expedicaoWizardState.pickupDraft = null;
+            expedicaoWizardState.stopEditMode = false;
             expedicaoWizardState.step = 'meta';
             renderExpedicaoRouteWizard();
         } finally {
@@ -1224,7 +1570,7 @@ async function handleExpedicaoWizardAction(actionId) {
 
     if (actionId === 'expedition-wizard-back-pick') {
         expedicaoWizardState.pendingItem = null;
-        expedicaoWizardState.step = 'pick-item';
+        expedicaoWizardState.step = expedicaoWizardState.stopEditMode ? 'edit-stop' : 'pick-item';
         renderExpedicaoRouteWizard();
         return;
     }
@@ -1252,7 +1598,10 @@ async function handleExpedicaoWizardAction(actionId) {
             return;
         }
 
-        const mergedIntoExisting = ensureWizardCurrentStopFromPendingItem(pending);
+        if (!assertPendingItemMatchesWizardStopEdit(pending)) {
+            return;
+        }
+
         const volumes = typeof buildExpeditionVolumesForStopItem === 'function'
             ? buildExpeditionVolumesForStopItem({
                 entityType: pending.entityType,
@@ -1260,11 +1609,8 @@ async function handleExpedicaoWizardAction(actionId) {
                 trackingCode
             })
             : buildExpeditionVolumesForItem(volumeCount);
-        const currentStop = getWizardCurrentStop();
-        if (mergedIntoExisting) {
-            notifyExpeditionWizardMergedIntoExistingStop(currentStop);
-        }
-        currentStop.items.push({
+        const itemPayload = {
+            localItemId: nextExpeditionWizardItemLocalId(),
             entityType: pending.entityType,
             entityId: pending.entityId,
             label: pending.label,
@@ -1272,7 +1618,33 @@ async function handleExpedicaoWizardAction(actionId) {
             volumes,
             trackingCode: isRequisition ? trackingCode : '',
             metadata: pending.metadata || {}
-        });
+        };
+
+        if (expedicaoWizardState.stopEditMode) {
+            const editStop = getWizardCurrentStop();
+            if (!editStop) {
+                alertAppDialog('Parada não encontrada.');
+                return;
+            }
+            if (expeditionWizardEntityAlreadyInRoute(pending.entityType, pending.entityId)) {
+                alertAppDialog('Este item já foi incluído nesta rota.');
+                return;
+            }
+            editStop.items.push(itemPayload);
+            invalidateExpeditionWizardStopsDisplay();
+            expedicaoWizardState.pendingItem = null;
+            expedicaoWizardState.step = 'edit-stop';
+            renderExpedicaoRouteWizard();
+            return;
+        }
+
+        const mergedIntoExisting = ensureWizardCurrentStopFromPendingItem(pending);
+        const currentStop = getWizardCurrentStop();
+        if (mergedIntoExisting) {
+            notifyExpeditionWizardMergedIntoExistingStop(currentStop);
+        }
+        currentStop.items.push(itemPayload);
+        invalidateExpeditionWizardStopsDisplay();
 
         expedicaoWizardState.pendingItem = null;
         expedicaoWizardState.step = 'stop-actions';
