@@ -135,7 +135,7 @@ function bindPendenciasAssistanceTableActions(records, root = document) {
 }
 
 async function fetchPendenciasAssistencias() {
-    const select = 'id, clientId, orderId, addrId, isWarranty, description, status, totalValue, quoteFilePath, quoteFileName, scheduledAt, montadorId, cabinetMakerId, client:Client(id, name), order:salesOrders(id, orderCode), address:addr(id, nickname, street, number, complement, neighborhood, city, state, isPrimary)';
+    const select = 'id, clientId, orderId, addrId, isWarranty, description, status, totalValue, quoteFilePath, quoteFileName, scheduledAt, montadorId, cabinetMakerId, createdById, client:Client(id, name), order:salesOrders(id, orderCode), address:addr(id, nickname, street, number, complement, neighborhood, city, state, isPrimary)';
     let result = await supabaseClient
         .from('AssistanceRequest')
         .select(select)

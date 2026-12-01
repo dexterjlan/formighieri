@@ -327,9 +327,55 @@ function canApproveAssistance(user = currentUser) {
 }
 
 function canEditAssistanceScheduling(user = currentUser) {
-    // Compras orça a assistência; agendamento (data/montador) fica com gestão e Fábrica administrativo.
+    // Compras orça a assistência; agendamento (data/montador) fica com gestão e Fábrica (gestor/coordenação/administrativo).
     return canApproveAssistance(user)
+        || (typeof isFactoryAdministrative === 'function' && isFactoryAdministrative(user))
+        || (typeof isFactoryCoordination === 'function' && isFactoryCoordination(user))
+        || (typeof isGestorFabrica === 'function' && isGestorFabrica(user));
+}
+
+function isAssistanceRequestOwner(record = assistanceEditingRecord) {
+    if (!record?.id) return true;
+    if (typeof isAdmin === 'function' && isAdmin()) return true;
+    const ownerId = Number(record.createdById ?? record.createdBy?.id);
+    const userId = Number(currentUser?.id);
+    if (!ownerId) return true;
+    if (!userId) return false;
+    return ownerId === userId;
+}
+
+/** Gestor fábrica, coordenação ou administrativo fábrica — podem tratar assistências de outros solicitantes. */
+function canActAssistanceFactoryWorkflow(user = currentUser) {
+    if (typeof isAdmin === 'function' && isAdmin(user)) return true;
+    if (typeof isFabricaRole !== 'function' || !isFabricaRole(user)) return false;
+    return (typeof isGestorFabrica === 'function' && isGestorFabrica(user))
+        || (typeof isFactoryCoordination === 'function' && isFactoryCoordination(user))
         || (typeof isFactoryAdministrative === 'function' && isFactoryAdministrative(user));
+}
+
+function canEditAssistanceCoreFields(record = assistanceEditingRecord) {
+    if (!record?.id) return true;
+    const status = record?.status || assistanceEditingStatus;
+    if (status === ASSISTANCE_STATUS_CANCELLED || isAssistanceTerminalStatus(status)) return false;
+    if (status !== ASSISTANCE_STATUS_OPEN) return false;
+    return isAssistanceRequestOwner(record) || canActAssistanceFactoryWorkflow();
+}
+
+function canSaveAssistanceRequest(record = assistanceEditingRecord) {
+    if (!record?.id) return true;
+    const status = record?.status || assistanceEditingStatus;
+    if (status === ASSISTANCE_STATUS_CANCELLED) return false;
+    if (canEditAssistanceCoreFields(record)) return true;
+    if (canEditAssistanceScheduling()
+        && ASSISTANCE_SCHEDULING_FIELDS_EDITABLE_STATUSES.has(status)) {
+        return true;
+    }
+    return canEditAssistanceQuote() && status === ASSISTANCE_STATUS_QUOTE;
+}
+
+function canEditAssistanceRecordInList(record) {
+    if (!record?.id) return true;
+    return canSaveAssistanceRequest(record);
 }
 
 function isAssistanceTerminalStatus(status = assistanceEditingStatus) {
@@ -361,7 +407,7 @@ function syncAssistanceCancelRequestButton(record = assistanceEditingRecord) {
 
 function syncAssistanceFormReadOnlyState(record = assistanceEditingRecord) {
     const status = record?.status || assistanceEditingStatus;
-    const readOnly = status === ASSISTANCE_STATUS_CANCELLED;
+    const readOnly = status === ASSISTANCE_STATUS_CANCELLED || !canEditAssistanceCoreFields(record);
     const ids = [
         'assistance-description',
         'assistance-warranty',
@@ -383,7 +429,8 @@ function syncAssistanceFormReadOnlyState(record = assistanceEditingRecord) {
     });
     const saveButton = document.getElementById('btn-assistance-save');
     if (saveButton) {
-        saveButton.classList.toggle('hidden', readOnly);
+        const canSave = canSaveAssistanceRequest(record);
+        saveButton.classList.toggle('hidden', !canSave);
     }
 }
 
@@ -487,7 +534,9 @@ function syncAssistanceSchedulingSection(record = null) {
 }
 
 function renderAssistanceListActionButtons(record) {
-    return `<button type="button" class="assistance-edit-btn text-[11px] font-medium text-indigo-700 hover:text-indigo-900" data-assistance-id="${record.id}">Abrir</button>`;
+    const canEdit = canEditAssistanceRecordInList(record);
+    const label = canEdit ? 'Editar' : 'Abrir';
+    return `<button type="button" class="assistance-edit-btn text-[11px] font-medium text-indigo-700 hover:text-indigo-900" data-assistance-id="${record.id}">${escapeHtml(label)}</button>`;
 }
 
 const ASSISTANCE_STATUS_HISTORY_CHANGED_BY_EMBED =
@@ -846,7 +895,7 @@ function initAssistanceOrderCombobox(selectedOrderId = null, selectedOrderCode =
     const hidden = document.getElementById('assistance-order-id');
     if (!wrap || !input || !list || typeof mountOrderSearchCombobox !== 'function') return;
 
-    const readOnly = (assistanceEditingRecord?.status || assistanceEditingStatus) === ASSISTANCE_STATUS_CANCELLED;
+    const readOnly = !canEditAssistanceCoreFields(assistanceEditingRecord);
     input.disabled = readOnly;
     input.readOnly = readOnly;
     if (hidden) {
@@ -1302,6 +1351,7 @@ async function openAssistanceForm(record = null, options = {}) {
     if (record) {
         assistanceEditingId = Number(record.id);
         assistanceEditingRecord = await enrichAssistanceRecordCancelReason(record);
+        assistanceEditingRecord = await enrichAssistanceRecordCreatedBy(assistanceEditingRecord);
         record = assistanceEditingRecord;
         setAssistanceClient({ id: record.clientId || record.client?.id, name: record.client?.name || '' });
         const description = document.getElementById('assistance-description');
@@ -1376,7 +1426,7 @@ function renderAssistanceScreen(options = {}) {
     mountRequisicoesAssistanceInteractiveTable(document.getElementById('assistance-table-mount'));
 }
 
-const ASSISTANCE_REQUEST_LIST_SELECT = 'id, clientId, orderId, addrId, isWarranty, description, status, totalValue, quoteFilePath, quoteFileName, scheduledAt, finishedAt, montadorId, cabinetMakerId, createdAt, client:Client(id, name), order:salesOrders(id, orderCode), address:addr(id, nickname, street, number, complement, neighborhood, city, state, isPrimary), montador:Installer(id, name), cabinetMaker:CabinetMaker(id, name)';
+const ASSISTANCE_REQUEST_LIST_SELECT = 'id, clientId, orderId, addrId, isWarranty, description, status, totalValue, quoteFilePath, quoteFileName, scheduledAt, finishedAt, montadorId, cabinetMakerId, createdAt, createdById, client:Client(id, name), order:salesOrders(id, orderCode), address:addr(id, nickname, street, number, complement, neighborhood, city, state, isPrimary), montador:Installer(id, name), cabinetMaker:CabinetMaker(id, name)';
 
 async function enrichAssistanceRecordCancelReason(record) {
     if (!record?.id) return record;
@@ -1391,6 +1441,20 @@ async function enrichAssistanceRecordCancelReason(record) {
 
     if (error || !data) return record;
     return { ...record, cancelReason: data.cancelReason };
+}
+
+async function enrichAssistanceRecordCreatedBy(record) {
+    if (!record?.id) return record;
+    if (record.createdById != null || record.createdBy?.id != null) return record;
+
+    const { data, error } = await supabaseClient
+        .from('AssistanceRequest')
+        .select('createdById')
+        .eq('id', Number(record.id))
+        .maybeSingle();
+
+    if (error || !data) return record;
+    return { ...record, createdById: data.createdById };
 }
 
 async function loadAssistanceRequests(options = {}) {
@@ -1409,6 +1473,20 @@ async function loadAssistanceRequests(options = {}) {
             .from('AssistanceRequest')
             .select(ASSISTANCE_REQUEST_LIST_SELECT)
             .order('id', { ascending: false });
+    }
+
+    if (result.error && /createdById/i.test(result.error.message || '')) {
+        const withoutCreator = ASSISTANCE_REQUEST_LIST_SELECT.replace(/,?\s*createdById/, '');
+        result = await supabaseClient
+            .from('AssistanceRequest')
+            .select(`${withoutCreator}, cancelReason`)
+            .order('id', { ascending: false });
+        if (result.error && /cancelReason/i.test(result.error.message || '')) {
+            result = await supabaseClient
+                .from('AssistanceRequest')
+                .select(withoutCreator)
+                .order('id', { ascending: false });
+        }
     }
 
     if (result.error && /totalValue|quoteFilePath|quoteFileName|scheduledAt|finishedAt|montadorId|cabinetMakerId|Installer|CabinetMaker/i.test(result.error.message || '')) {
@@ -1967,6 +2045,10 @@ async function saveAssistanceRequest(event) {
     event.preventDefault();
     if (assistanceEditingStatus === ASSISTANCE_STATUS_CANCELLED) {
         alertAppDialog('Assistência cancelada não pode ser alterada.');
+        return;
+    }
+    if (!canSaveAssistanceRequest(assistanceEditingRecord)) {
+        alertAppDialog('Sem permissão para salvar esta assistência.', { variant: 'warning', title: 'Aviso' });
         return;
     }
     const payload = collectAssistanceForm();
