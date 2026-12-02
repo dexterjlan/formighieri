@@ -412,12 +412,70 @@ function applyDriveFileSharing_(driveFileId) {
   } catch (err) {}
 }
 
-function trashPreviousDriveFile_(previousDriveFileId, keepDriveFileId) {
+function formatDriveHistoryStamp_(date) {
+  var d = date || new Date();
+  var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear()
+    + pad(d.getMonth() + 1)
+    + pad(d.getDate())
+    + '-'
+    + pad(d.getHours())
+    + pad(d.getMinutes())
+    + pad(d.getSeconds());
+}
+
+function buildArchivedDriveFileName_(originalName) {
+  var name = String(originalName || 'arquivo').trim() || 'arquivo';
+  var dot = name.lastIndexOf('.');
+  var base = dot > 0 ? name.substring(0, dot) : name;
+  var ext = dot > 0 ? name.substring(dot) : '';
+  var suffix = '__historico__' + formatDriveHistoryStamp_(new Date());
+  var maxBase = Math.max(1, 240 - suffix.length - ext.length);
+  if (base.length > maxBase) base = base.substring(0, maxBase);
+  return base + suffix + ext;
+}
+
+function ensureUniqueDriveFileNameInFolder_(folder, desiredName, excludeFileId) {
+  var name = String(desiredName || 'arquivo');
+  var attempt = 0;
+  var exclude = String(excludeFileId || '');
+  while (attempt < 50) {
+    var iter = folder.getFilesByName(name);
+    var conflict = false;
+    while (iter.hasNext()) {
+      var f = iter.next();
+      if (String(f.getId()) !== exclude) {
+        conflict = true;
+        break;
+      }
+    }
+    if (!conflict) return name;
+    attempt++;
+    var dot = name.lastIndexOf('.');
+    if (dot > 0) {
+      name = name.substring(0, dot) + '__' + attempt + name.substring(dot);
+    } else {
+      name = name + '__' + attempt;
+    }
+  }
+  return desiredName + '__' + Utilities.getUuid();
+}
+
+/** Renomeia a versão anterior (não envia à lixeira) para manter histórico na mesma pasta. */
+function archivePreviousDriveFile_(previousDriveFileId, keepDriveFileId) {
   var previousId = String(previousDriveFileId || '').trim();
   var keepId = String(keepDriveFileId || '').trim();
-  if (!previousId || previousId === keepId) return;
+  if (!previousId || (keepId && previousId === keepId)) return;
   try {
-    DriveApp.getFileById(previousId).setTrashed(true);
+    var file = DriveApp.getFileById(previousId);
+    var archivedName = buildArchivedDriveFileName_(file.getName());
+    var parents = file.getParents();
+    if (parents.hasNext()) {
+      var folder = parents.next();
+      archivedName = ensureUniqueDriveFileNameInFolder_(folder, archivedName, previousId);
+    }
+    file.setName(archivedName);
+    applyDriveFileSharing_(previousId);
   } catch (err) {}
 }
 
@@ -506,13 +564,13 @@ function uploadDriveFileSimple_(body) {
 
     var folder = getDriveFolder_(ctx.folderKind, ctx.orderCode, ctx.projectName, ctx.environment);
     var folderPath = buildDrivePath_(ctx.folderKind, ctx.orderCode, ctx.projectName, ctx.environment);
-    trashDriveFilesByName_(folder, ctx.fileName);
+    trashDriveFilesByNameExcept_(folder, ctx.fileName, ctx.previousDriveFileId);
 
     var blob = Utilities.newBlob(bytes, ctx.mimeType, ctx.fileName);
     var file = folder.createFile(blob);
     var driveFileId = String(file.getId());
     applyDriveFileSharing_(driveFileId);
-    trashPreviousDriveFile_(ctx.previousDriveFileId, driveFileId);
+    archivePreviousDriveFile_(ctx.previousDriveFileId, driveFileId);
     patchDriveFileReady_(config, ctx.driveFileRowId, driveFileId, folder.getId(), folderPath);
     return { ok: true, driveFileId: driveFileId, path: folderPath };
   } catch (err) {
@@ -533,7 +591,7 @@ function startDriveResumable_(body) {
     if (!uploadId) throw new Error('uploadId ausente');
 
     var folder = getDriveFolder_(ctx.folderKind, ctx.orderCode, ctx.projectName, ctx.environment);
-    trashDriveFilesByName_(folder, ctx.fileName);
+    trashDriveFilesByNameExcept_(folder, ctx.fileName, ctx.previousDriveFileId);
 
     var token = ScriptApp.getOAuthToken();
     var sessionUri = startDriveResumableUpload_(
@@ -605,7 +663,7 @@ function uploadDriveChunk_(body) {
     if (created && created.id) {
       var driveFileId = String(created.id);
       applyDriveFileSharing_(driveFileId);
-      trashPreviousDriveFile_(session.previousDriveFileId, driveFileId);
+      archivePreviousDriveFile_(session.previousDriveFileId, driveFileId);
       trashDriveFilesByNameExcept_(
         DriveApp.getFolderById(session.folderId),
         session.fileName,

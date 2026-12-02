@@ -122,8 +122,12 @@ function renderThirdPartyProjectDetailDriveSection(project, driveFile) {
 
     const requiresCommercial = typeof isThirdPartyProjectCommercialApprovalRequired === 'function'
         && isThirdPartyProjectCommercialApprovalRequired(project);
-    const canAct = typeof canActThirdPartyProjectAsProjetista === 'function'
+    const canActAsProjetista = typeof canActThirdPartyProjectAsProjetista === 'function'
         && canActThirdPartyProjectAsProjetista(project);
+    const canActAsPpcpImplantacao = typeof canPpcpReplaceThirdPartyProjectFileInImplantacao === 'function'
+        && canPpcpReplaceThirdPartyProjectFileInImplantacao(project);
+    const canAct = canActAsProjetista || canActAsPpcpImplantacao;
+    thirdPartyProjectDetailState.ppcpReplaceMode = canActAsPpcpImplantacao && !canActAsProjetista;
     const isOpen = project?.status === THIRD_PARTY_PROJECT_STATUS_OPEN;
     const legacyPath = String(project?.filePath || '').trim();
 
@@ -165,23 +169,33 @@ function renderThirdPartyProjectDetailDriveSection(project, driveFile) {
         if (downloadBtn) downloadBtn.disabled = false;
     }
 
-    const showUpload = canAct && (isOpen || project?.status === THIRD_PARTY_PROJECT_STATUS_IN_REVIEW);
+    const showUpload = (canActAsProjetista && (isOpen || project?.status === THIRD_PARTY_PROJECT_STATUS_IN_REVIEW))
+        || canActAsPpcpImplantacao;
     uploadWrap?.classList.toggle('hidden', !showUpload);
 
+    const uploadBtn = document.getElementById('btn-third-party-project-detail-upload');
+    if (uploadBtn && canActAsPpcpImplantacao && !canActAsProjetista) {
+        uploadBtn.textContent = 'Substituir arquivo';
+    } else if (uploadBtn) {
+        uploadBtn.textContent = 'Enviar';
+    }
+
     const hasDeliverable = Boolean(driveFile?.driveFileId || legacyPath);
-    const canSendToConsultor = canAct && isOpen && hasDeliverable;
-    const canFinishWithoutCommercial = canAct
+    const canSendToConsultor = canActAsProjetista && isOpen && hasDeliverable;
+    const canFinishWithoutCommercial = canActAsProjetista
         && isOpen
         && hasDeliverable
         && !requiresCommercial;
 
     if (sendBtn) {
-        sendBtn.classList.remove('hidden');
+        sendBtn.classList.toggle('hidden', canActAsPpcpImplantacao && !canActAsProjetista);
         sendBtn.disabled = !canSendToConsultor;
     }
 
     if (finishBtn) {
-        finishBtn.classList.toggle('hidden', requiresCommercial);
+        const hideFinish = requiresCommercial
+            || (canActAsPpcpImplantacao && !canActAsProjetista);
+        finishBtn.classList.toggle('hidden', hideFinish);
         finishBtn.disabled = !canFinishWithoutCommercial
             || project?.status === THIRD_PARTY_PROJECT_STATUS_APPROVED;
     }
@@ -233,10 +247,20 @@ function renderThirdPartyProjectDetailModalFields(project) {
         `<span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${statusClass}">${escapeHtml(statusLabel)}</span>`;
 
     const flowHint = document.getElementById('third-party-project-detail-flow-hint');
+    const ppcpReplace = typeof canPpcpReplaceThirdPartyProjectFileInImplantacao === 'function'
+        && canPpcpReplaceThirdPartyProjectFileInImplantacao(project);
+    const projetista = typeof canActThirdPartyProjectAsProjetista === 'function'
+        && canActThirdPartyProjectAsProjetista(project);
     if (flowHint) {
-        flowHint.textContent = requiresCommercial
-            ? 'Este subtipo exige aprovação do consultor após o envio do arquivo.'
-            : 'Com arquivo enviado, você pode mandar ao consultor para aprovação ou concluir direto (sem passar pelo comercial).';
+        if (ppcpReplace && !projetista) {
+            flowHint.textContent = requiresCommercial
+                ? 'Substitua o arquivo na implantação (a versão anterior fica no Google Drive). Depois do envio, escolha reenviar à aprovação do consultor ou manter só a troca do arquivo.'
+                : 'Substitua o arquivo na implantação. A versão anterior permanece arquivada no Google Drive.';
+        } else {
+            flowHint.textContent = requiresCommercial
+                ? 'Este subtipo exige aprovação do consultor após o envio do arquivo.'
+                : 'Com arquivo enviado, você pode mandar ao consultor para aprovação ou concluir direto (sem passar pelo comercial).';
+        }
     }
 
     document.getElementById('third-party-project-detail-project').textContent =
@@ -331,8 +355,55 @@ async function uploadThirdPartyProjectDetailFile() {
             setThirdPartyProjectDetailLoading(true, `Enviando arquivo... ${pct}%`);
         });
         await refreshThirdPartyProjectDetailAfterChange(project.id);
-        setThirdPartyProjectDetailLoading(true, 'Arquivo enviado!', 'success');
+
+        const ppcpMode = thirdPartyProjectDetailState.ppcpReplaceMode;
+        const needsConsultorChoice = ppcpMode
+            && typeof isThirdPartyProjectCommercialApprovalRequired === 'function'
+            && isThirdPartyProjectCommercialApprovalRequired(project);
+
+        setThirdPartyProjectDetailLoading(false);
+
+        if (needsConsultorChoice) {
+            const choice = await confirmAppDialog(
+                'Arquivo substituído. Deseja reenviar o projeto à aprovação do consultor ou manter apenas a troca do arquivo?',
+                {
+                    title: 'Arquivo atualizado',
+                    confirmLabel: 'Reenviar para aprovação',
+                    alternateLabel: 'Só substituir arquivo',
+                    cancelLabel: 'Decidir depois'
+                }
+            );
+
+            if (choice === true) {
+                try {
+                    setThirdPartyProjectDetailLoading(true, 'Reenviando à aprovação...');
+                    await resendThirdPartyProjectForConsultorApprovalAfterPpcpReplace(project.id);
+                    await refreshThirdPartyProjectDetailAfterChange(project.id);
+                    if (typeof reloadThirdPartyProjectViews === 'function') {
+                        await reloadThirdPartyProjectViews();
+                    }
+                    setThirdPartyProjectDetailLoading(true, 'Enviado à aprovação!', 'success');
+                    await waitAppOverlay(APP_OVERLAY_SUCCESS_MS);
+                } catch (resendError) {
+                    setThirdPartyProjectDetailLoading(true, resendError.message || 'Erro ao reenviar.', 'error');
+                    await waitAppOverlay(APP_OVERLAY_ERROR_MS);
+                    alertAppDialog(resendError.message || 'Erro ao reenviar.', { variant: 'warning', title: 'Aviso' });
+                } finally {
+                    setThirdPartyProjectDetailLoading(false);
+                }
+                return;
+            }
+
+            if (choice === 'alternate' && typeof reloadThirdPartyProjectViews === 'function') {
+                await reloadThirdPartyProjectViews();
+            }
+        }
+
+        setThirdPartyProjectDetailLoading(true, ppcpMode ? 'Arquivo substituído!' : 'Arquivo enviado!', 'success');
         await waitAppOverlay(APP_OVERLAY_SUCCESS_MS);
+        if (ppcpMode && typeof reloadThirdPartyProjectViews === 'function') {
+            await reloadThirdPartyProjectViews();
+        }
     } catch (error) {
         setThirdPartyProjectDetailLoading(true, error.message || 'Erro no upload.', 'error');
         await waitAppOverlay(APP_OVERLAY_ERROR_MS);

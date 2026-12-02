@@ -374,6 +374,49 @@ function getImplantacaoStandardPurchaseItem(purchaseType) {
     return getImplementationPurchaseItemsByType(purchaseType)[0] || null;
 }
 
+function canPpcpReplaceThirdPartyProjectFileInImplantacao(project) {
+    if (!project) return false;
+    if (typeof isImplantacaoModalOpen !== 'function' || !isImplantacaoModalOpen()) {
+        return false;
+    }
+    if (!canActImplantacao(activeImplantacaoRecord)) {
+        return false;
+    }
+
+    const orderProjectId = Number(project.orderProjectId || 0);
+    if (!orderProjectId || orderProjectId !== Number(activeImplantacaoOrderProjectId || 0)) {
+        return false;
+    }
+
+    const implStatus = String(activeImplantacaoRecord?.status || IMPLANTACAO_STATUS_ABERTO);
+    if (implStatus === IMPLANTACAO_STATUS_ENCERRADO) {
+        return false;
+    }
+
+    const status = String(project.status || '');
+    const canceledStatus = getImplantacaoThirdPartyStatusCanceled();
+    if (status === canceledStatus) {
+        return false;
+    }
+
+    const approvedStatus = getImplantacaoThirdPartyStatusApproved();
+    if (status !== approvedStatus) {
+        return false;
+    }
+
+    const subtypeId = Number(project.thirdPartySubtypeId || project.thirdPartySubtype?.id || 0);
+    if (!subtypeId) return false;
+
+    const purchaseItem = getImplantacaoTerceiroPurchaseItems().find(
+        item => Number(item.thirdPartySubtypeId) === subtypeId
+    );
+    if (isImplementationPurchaseItemSentToCompras(purchaseItem)) {
+        return false;
+    }
+
+    return true;
+}
+
 function getImplantacaoTerceiroPurchaseItems() {
     return getImplementationPurchaseItemsByType(IMPLANTACAO_PURCHASE_TYPE_TERCEIRO);
 }
@@ -586,11 +629,16 @@ function renderImplantacaoTerceiroPurchaseItems() {
                 ? 'Marcar para enviar às compras'
                 : 'Disponível após aprovação do consultor');
         const thirdPartyProjectId = Number(thirdPartyProject.id);
+        const canPpcpReplace = typeof canPpcpReplaceThirdPartyProjectFileInImplantacao === 'function'
+            && canPpcpReplaceThirdPartyProjectFileInImplantacao(thirdPartyProject);
+        const detailTitle = canPpcpReplace
+            ? 'Abrir detalhe e substituir arquivo (versão anterior arquivada no Drive)'
+            : 'Ver detalhe do projeto de terceiros';
         const detailLinkHtml = thirdPartyProjectId
             ? `<button type="button"
                     class="implantacao-terceiro-detail-link inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-teal-700 hover:border-teal-200"
-                    title="Ver detalhe do projeto de terceiros"
-                    aria-label="Ver detalhe do projeto de terceiros"
+                    title="${escapeHtml(detailTitle)}"
+                    aria-label="${escapeHtml(detailTitle)}"
                     data-third-party-project-id="${thirdPartyProjectId}">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M5 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>
@@ -1459,6 +1507,7 @@ window.fetchOrderProjectsInImplementationStatus = fetchOrderProjectsInImplementa
 window.syncImplementationRecordsMapForProjects = syncImplementationRecordsMapForProjects;
 window.closeImplantacaoModal = closeImplementationModal;
 window.isImplantacaoModalOpen = isImplantacaoModalOpen;
+window.canPpcpReplaceThirdPartyProjectFileInImplantacao = canPpcpReplaceThirdPartyProjectFileInImplantacao;
 window.refreshImplantacaoModalThirdPartyState = refreshImplantacaoModalThirdPartyState;
 window.openImplantacaoModal = openImplementationModal;
 window.isImplementationPurchaseItemSentToCompras = isImplementationPurchaseItemSentToCompras;

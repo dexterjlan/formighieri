@@ -1139,6 +1139,74 @@ async function notifyThirdPartyProjectStatusChange(project, previousStatus, opti
     });
 }
 
+async function resendThirdPartyProjectForConsultorApprovalAfterPpcpReplace(thirdPartyProjectId) {
+    const projectId = Number(thirdPartyProjectId);
+    if (!projectId) throw new Error('Projeto inválido.');
+
+    const { data: current, error: fetchError } = await supabaseClient
+        .from('ThirdPartyProject')
+        .select(`
+            id,
+            orderId,
+            orderProjectId,
+            status,
+            filePath,
+            designerId,
+            projectCharacteristicId,
+            thirdPartySubtype:ThirdPartySubtype(id, name, projectCharacteristicId)
+        `)
+        .eq('id', projectId)
+        .single();
+
+    if (fetchError) throw fetchError;
+
+    const canPpcp = typeof canPpcpReplaceThirdPartyProjectFileInImplantacao === 'function'
+        && canPpcpReplaceThirdPartyProjectFileInImplantacao(current);
+    if (!canPpcp) {
+        throw new Error('Sem permissão para reenviar este projeto à aprovação.');
+    }
+
+    if (!isThirdPartyProjectCommercialApprovalRequired(current)) {
+        throw new Error('Este subtipo não exige nova aprovação do consultor.');
+    }
+
+    const hasFile = await thirdPartyProjectHasDeliverableFile(projectId);
+    if (!hasFile) {
+        throw new Error('Envie o arquivo antes de reenviar à aprovação.');
+    }
+
+    const previousStatus = current.status;
+    const now = new Date().toISOString();
+    const { data, error } = await supabaseClient
+        .from('ThirdPartyProject')
+        .update({
+            status: THIRD_PARTY_PROJECT_STATUS_SENT,
+            sentAt: now,
+            approvedAt: null,
+            updatedAt: now,
+            updatedById: currentUser?.id || null
+        })
+        .eq('id', projectId)
+        .select(`
+            id,
+            orderId,
+            orderProjectId,
+            status,
+            sentAt,
+            filePath,
+            designerId,
+            thirdPartySubtype:ThirdPartySubtype(id, name),
+            orderProject:OrderProject(id, name, projectCode),
+            order:salesOrders(${getSalesOrderMinimalEmbedSelect()})
+        `)
+        .single();
+
+    if (error) throw error;
+
+    await notifyThirdPartyProjectStatusChange(data, previousStatus);
+    return data;
+}
+
 async function sendThirdPartyProject(thirdPartyProjectId) {
     const projectId = Number(thirdPartyProjectId);
     if (!projectId) throw new Error('Projeto inválido.');

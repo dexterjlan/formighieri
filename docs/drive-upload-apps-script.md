@@ -36,7 +36,7 @@ Payload extra (além dos campos comuns):
 | `folderPath` | ex. `FGP-DEV / assistencias / 3 / orcamento` |
 | `fileName`, `mimeType`, `fileSizeBytes` | Arquivo |
 | `contentBase64` | PDF/binário em base64 (sem prefixo `data:`) |
-| `previousDriveFileId` | Se substituir, apagar/revisar arquivo antigo no Drive |
+| `previousDriveFileId` | Se substituir, renomear o arquivo antigo na mesma pasta (`__historico__YYYYMMDD-HHmmss` antes da extensão) |
 
 **Assistência (orçamento):** `folderKind: assistanceQuote`, `entityType: AssistanceRequest`, `replaceByEntity: true` no front → uma linha `DriveFile` por assistência.
 
@@ -82,7 +82,7 @@ Marque no projeto **Notificações** (arquivo Drive no Apps Script, não está n
 ### A. Medir (Registro de execução)
 
 1. [ ] Rodar um `drive_upload` de PDF ~100 KB e anotar tempo total.
-2. [ ] Logar subetapas: validar secret → resolver pasta → `Drive.Files.create` → PATCH Supabase → lixo (`previousDriveFileId`).
+2. [ ] Logar subetapas: validar secret → resolver pasta → `Drive.Files.create` → PATCH Supabase → arquivar (`previousDriveFileId`).
 
 ### B. Pastas no Drive (maior ganho recorrente)
 
@@ -94,7 +94,7 @@ Marque no projeto **Notificações** (arquivo Drive no Apps Script, não está n
 
 6. [ ] Usar **Advanced Drive API** `Drive.Files.create` com `uploadType=multipart` ou `media` + metadata mínima (evitar cópias intermediárias).
 7. [ ] Decodificar base64 uma vez; não re-encodar para Supabase.
-8. [ ] Substituir arquivo: `update` no mesmo `fileId` quando `previousDriveFileId` existir, em vez de create + delete.
+8. [x] Substituir arquivo: novo `create` com nome canônico; arquivo anterior renomeado com sufixo `__historico__` (não vai à lixeira).
 
 ### D. Supabase
 
