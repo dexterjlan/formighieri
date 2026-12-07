@@ -106,6 +106,51 @@ async function attachCalendarEventGoogleContacts(event) {
     return event;
 }
 
+function getCalendarEventGuestRows(event) {
+    return event?.calendarEventGuests || event?.guests || [];
+}
+
+function buildCalendarGoogleGuestLabels(event) {
+    return getCalendarEventGuestRows(event)
+        .map(row => row?.user?.name || row?.name)
+        .filter(Boolean);
+}
+
+function resolveCalendarGuestUserEmail(row) {
+    const userId = Number(row?.userId || row?.user?.id);
+    let email = String(row?.user?.email || row?.email || '').trim().toLowerCase();
+    if (!email && userId && calendarUsersCache?.length) {
+        email = String(calendarUsersCache.find(user => Number(user.id) === userId)?.email || '')
+            .trim()
+            .toLowerCase();
+    }
+    return email && email.includes('@') ? email : '';
+}
+
+function buildCalendarGoogleAttendeeEmails(event) {
+    const emails = new Set();
+    getCalendarEventGuestRows(event).forEach(row => {
+        const email = resolveCalendarGuestUserEmail(row);
+        if (email) emails.add(email);
+    });
+    return [...emails];
+}
+
+function enrichCalendarEventGuestsWithCache(guestRows = []) {
+    if (!guestRows?.length || !calendarUsersCache?.length) return guestRows || [];
+    return guestRows.map(row => {
+        const userId = Number(row?.userId || row?.user?.id);
+        const cached = userId
+            ? calendarUsersCache.find(user => Number(user.id) === userId)
+            : null;
+        if (!cached) return row;
+        return {
+            ...row,
+            user: { ...cached, ...(row.user || {}) }
+        };
+    });
+}
+
 function buildCalendarGoogleSyncPayload(event) {
     if (!event?.id) return null;
 
@@ -113,6 +158,7 @@ function buildCalendarGoogleSyncPayload(event) {
     const responsibleName = event.responsible?.name || getCalendarEventResponsibleLabel?.(event) || '—';
     const clientLabel = getCalendarEventClientLabel?.(event) || '';
     const orderLabel = getCalendarEventOrderLabel?.(event) || '';
+    const guestLabels = buildCalendarGoogleGuestLabels(event);
 
     const clientPart = clientLabel || (orderLabel ? `Pedido ${orderLabel}` : '');
 
@@ -125,6 +171,7 @@ function buildCalendarGoogleSyncPayload(event) {
     if (clientLabel) descriptionLines.push(`Cliente: ${clientLabel}`);
     descriptionLines.push(...buildCalendarGoogleContactLines(event.contacts));
     if (orderLabel) descriptionLines.push(`Pedido: ${orderLabel}`);
+    if (guestLabels.length) descriptionLines.push(`Convidados: ${guestLabels.join(', ')}`);
     if (event.description) descriptionLines.push(`Observação: ${event.description}`);
 
     return {
@@ -138,7 +185,8 @@ function buildCalendarGoogleSyncPayload(event) {
         location: event.googleLocation || '',
         durationMinutes: 60,
         colorHex: getCalendarResponsibleColorHex(event),
-        googleEventColor: getGoogleCalendarEventColorId(event)
+        googleEventColor: getGoogleCalendarEventColorId(event),
+        attendeeEmails: buildCalendarGoogleAttendeeEmails(event)
     };
 }
 
@@ -194,6 +242,31 @@ async function fetchCalendarEventForGoogleSync(eventId) {
 
     await attachCalendarEventGoogleLocation(event);
     await attachCalendarEventGoogleContacts(event);
+
+    try {
+        const guestResult = await supabaseClient
+            .from('CalendarEventGuest')
+            .select('userId, user:appUsers!CalendarEventGuest_userId_fkey(id, name, email)')
+            .eq('calendarEventId', normalizedId);
+
+        if (!guestResult.error) {
+            event.calendarEventGuests = enrichCalendarEventGuestsWithCache(guestResult.data || []);
+        } else if (String(guestResult.error.message || '').includes('CalendarEventGuest')) {
+            event.calendarEventGuests = [];
+        } else {
+            console.warn('fetchCalendarEventForGoogleSync guests:', guestResult.error);
+            const { data: guestIds, error: guestIdsError } = await supabaseClient
+                .from('CalendarEventGuest')
+                .select('userId')
+                .eq('calendarEventId', normalizedId);
+            if (!guestIdsError) {
+                event.calendarEventGuests = enrichCalendarEventGuestsWithCache(guestIds || []);
+            }
+        }
+    } catch (guestError) {
+        console.warn('fetchCalendarEventForGoogleSync guests:', guestError);
+    }
+
     return event;
 }
 
@@ -241,7 +314,8 @@ async function sendCalendarGoogleSyncRequest(action, calendarPayload) {
             'env=', FORMIGHIERI_APP_ENV,
             'fgpEventId=', calendarPayload?.fgpEventId,
             'googleCalendarEventId=', calendarPayload?.googleCalendarEventId || '(vazio)',
-            'calendar=', calendarPayload?.calendarName
+            'calendar=', calendarPayload?.calendarName,
+            'attendeeEmails=', (calendarPayload?.attendeeEmails || []).length
         );
         await fetch(GOOGLE_APPS_SCRIPT_URL, {
             method: 'POST',

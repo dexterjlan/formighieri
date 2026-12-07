@@ -12,6 +12,10 @@ let calendarFilterResponsibleId = '';
 let calendarFilterEventTypeId = '';
 let calendarEventSelectedAddrId = null;
 let calendarEventOrderCombobox = null;
+let calendarEventFormGuestUserIds = [];
+let calendarEventGuestsModalDraftIds = [];
+
+const CALENDAR_EVENT_GUEST_THASSI_NAME_TOKEN = 'thassi';
 
 const CALENDAR_SALE_EVENT_TYPE_NAME = 'Venda';
 const CALENDAR_EVENT_TYPE_SELECT_COLUMNS = 'id, name, isActive, clientRequired, orderRequired, sortOrder, selectableFromCalendar';
@@ -364,18 +368,191 @@ async function createCalendarEventFromDealActivity({
     return true;
 }
 
+function normalizeCalendarGuestPersonName(name) {
+    return String(name || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+}
+
+function isCalendarEventGuestThassiUser(user) {
+    return normalizeCalendarGuestPersonName(user?.name).includes(CALENDAR_EVENT_GUEST_THASSI_NAME_TOKEN);
+}
+
+function isCalendarEventGuestCommercialProfileUser(user) {
+    return user?.role === 'Consultor';
+}
+
+function isCalendarEventGuestCandidate(user) {
+    if (!user || user.isActive === false) return false;
+    return isCalendarEventGuestCommercialProfileUser(user) || isCalendarEventGuestThassiUser(user);
+}
+
+function getCalendarEventResponsibleIdFromForm() {
+    return Number(document.getElementById('cal-event-responsible')?.value) || null;
+}
+
+function getCalendarEventGuestCandidates(excludeUserId = null) {
+    const exclude = Number(excludeUserId) || getCalendarEventResponsibleIdFromForm() || 0;
+    return getActiveCalendarUsers()
+        .filter(isCalendarEventGuestCandidate)
+        .filter(user => !exclude || Number(user.id) !== exclude)
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+}
+
+function syncCalendarEventFormGuestsWithResponsible() {
+    const responsibleId = getCalendarEventResponsibleIdFromForm();
+    if (!responsibleId) return;
+    calendarEventFormGuestUserIds = calendarEventFormGuestUserIds.filter(
+        id => Number(id) !== Number(responsibleId)
+    );
+    renderCalendarEventGuestsSummary();
+}
+
+function renderCalendarEventGuestsSummary() {
+    const summaryEl = document.getElementById('cal-event-guests-summary');
+    if (!summaryEl) return;
+
+    const ids = calendarEventFormGuestUserIds || [];
+    if (!ids.length) {
+        summaryEl.textContent = 'Nenhum convidado';
+        return;
+    }
+
+    const names = ids
+        .map(id => calendarUsersCache.find(user => Number(user.id) === Number(id))?.name)
+        .filter(Boolean);
+
+    summaryEl.textContent = names.length
+        ? names.join(', ')
+        : `${ids.length} selecionado(s)`;
+}
+
+function isCalendarEventGuestTableMissingError(error) {
+    const message = String(error?.message || error || '').toLowerCase();
+    return message.includes('calendareventguest');
+}
+
+async function fetchCalendarEventGuestUserIds(calendarEventId) {
+    const eventId = Number(calendarEventId);
+    if (!eventId) return [];
+
+    const { data, error } = await supabaseClient
+        .from('CalendarEventGuest')
+        .select('userId')
+        .eq('calendarEventId', eventId);
+
+    if (error) {
+        if (isCalendarEventGuestTableMissingError(error)) return [];
+        throw error;
+    }
+
+    return (data || []).map(row => Number(row.userId)).filter(Boolean);
+}
+
+async function replaceCalendarEventGuests(calendarEventId, userIds = []) {
+    const eventId = Number(calendarEventId);
+    if (!eventId) return;
+
+    const normalizedIds = [...new Set(
+        (userIds || []).map(id => Number(id)).filter(Boolean)
+    )];
+
+    const { error: deleteError } = await supabaseClient
+        .from('CalendarEventGuest')
+        .delete()
+        .eq('calendarEventId', eventId);
+
+    if (deleteError) {
+        if (isCalendarEventGuestTableMissingError(deleteError)) return;
+        throw deleteError;
+    }
+
+    if (!normalizedIds.length) return;
+
+    const rows = normalizedIds.map(userId => ({
+        calendarEventId: eventId,
+        userId
+    }));
+
+    const { error: insertError } = await supabaseClient
+        .from('CalendarEventGuest')
+        .insert(rows);
+
+    if (insertError) throw insertError;
+}
+
+function renderCalendarEventGuestsModalList(selectedIds = []) {
+    const listEl = document.getElementById('calendar-event-guests-list');
+    if (!listEl) return;
+
+    const selectedSet = new Set((selectedIds || []).map(id => String(id)));
+    const candidates = getCalendarEventGuestCandidates();
+
+    if (!candidates.length) {
+        listEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">Nenhuma pessoa disponível para convidar.</p>';
+        return;
+    }
+
+    listEl.innerHTML = candidates.map(user => {
+        const id = String(user.id);
+        const checked = selectedSet.has(id) ? 'checked' : '';
+        const roleLabel = isCalendarEventGuestThassiUser(user) && user.role !== 'Consultor'
+            ? 'Thassi'
+            : (user.role || 'Comercial');
+        const email = String(user.email || '').trim();
+        const emailHint = email
+            ? escapeHtml(email)
+            : '<span class="text-amber-700">Sem e-mail no cadastro</span>';
+        return `
+            <label class="flex items-start gap-2 text-sm text-slate-700 cursor-pointer py-1">
+                <input type="checkbox" class="calendar-event-guest-checkbox mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 shrink-0"
+                    value="${escapeHtml(id)}" ${checked}>
+                <span>
+                    <span class="font-medium text-slate-800">${escapeHtml(user.name)}</span>
+                    <span class="block text-[10px] text-slate-400">${escapeHtml(roleLabel)} · ${emailHint}</span>
+                </span>
+            </label>
+        `;
+    }).join('');
+}
+
+function openCalendarEventGuestsModal() {
+    calendarEventGuestsModalDraftIds = [...calendarEventFormGuestUserIds];
+    renderCalendarEventGuestsModalList(calendarEventGuestsModalDraftIds);
+    toggleModal('calendar-event-guests-modal', true);
+}
+
+function closeCalendarEventGuestsModal() {
+    toggleModal('calendar-event-guests-modal', false);
+}
+
+function confirmCalendarEventGuestsModal() {
+    const listEl = document.getElementById('calendar-event-guests-list');
+    const checked = listEl
+        ? [...listEl.querySelectorAll('.calendar-event-guest-checkbox:checked')]
+            .map(input => Number(input.value))
+            .filter(Boolean)
+        : [];
+
+    calendarEventFormGuestUserIds = checked;
+    syncCalendarEventFormGuestsWithResponsible();
+    closeCalendarEventGuestsModal();
+}
+
 async function loadCalendarUsers() {
     if (calendarUsersCache.length) return calendarUsersCache;
 
     let result = await supabaseClient
         .from('appUsers')
-        .select('id, name, role, isActive, calendarColor')
+        .select('id, name, email, role, isActive, calendarColor')
         .order('name', { ascending: true });
 
     if (result.error?.message?.includes('calendarColor')) {
         result = await supabaseClient
             .from('appUsers')
-            .select('id, name, role, isActive')
+            .select('id, name, email, role, isActive')
             .order('name', { ascending: true });
     }
 
@@ -1069,6 +1246,20 @@ async function openCalendarEventModal(event = null, presetDate = calendarSelecte
 
     syncCalendarClientNameField();
     initCalendarEventOrderCombobox(selectedOrderId);
+
+    if (event?.id) {
+        try {
+            calendarEventFormGuestUserIds = await fetchCalendarEventGuestUserIds(event.id);
+        } catch (guestError) {
+            console.warn('openCalendarEventModal guests:', guestError);
+            calendarEventFormGuestUserIds = [];
+        }
+    } else {
+        calendarEventFormGuestUserIds = [];
+    }
+    syncCalendarEventFormGuestsWithResponsible();
+    renderCalendarEventGuestsSummary();
+
     await applyCalendarEventAddressFromContext(event);
     toggleModal('calendar-event-modal', true);
 }
@@ -1196,6 +1387,20 @@ async function saveCalendarEvent(event) {
             } catch (addrError) {
                 console.warn('persistCalendarEventAddrId:', addrError);
                 alertAppDialog(addrError.message || 'Evento salvo, mas o endereço não pôde ser gravado.');
+            }
+        }
+
+        if (savedEventId) {
+            try {
+                await replaceCalendarEventGuests(savedEventId, calendarEventFormGuestUserIds);
+            } catch (guestError) {
+                console.warn('replaceCalendarEventGuests:', guestError);
+                if (!isCalendarEventGuestTableMissingError(guestError)) {
+                    alertAppDialog(
+                        guestError.message || 'Evento salvo, mas os convidados não puderam ser gravados.',
+                        { variant: 'warning', title: 'Aviso' }
+                    );
+                }
             }
         }
 
@@ -1680,6 +1885,10 @@ function bindCalendarEvents() {
     document.getElementById('calendar-filter-responsible')?.addEventListener('change', applyCalendarFilters);
     document.getElementById('calendar-filter-type')?.addEventListener('change', applyCalendarFilters);
     document.getElementById('cal-event-type')?.addEventListener('change', syncCalendarEventTypeRequirements);
+    document.getElementById('cal-event-responsible')?.addEventListener('change', syncCalendarEventFormGuestsWithResponsible);
+    document.getElementById('btn-cal-event-guests')?.addEventListener('click', openCalendarEventGuestsModal);
+    document.getElementById('btn-calendar-event-guests-cancel')?.addEventListener('click', closeCalendarEventGuestsModal);
+    document.getElementById('btn-calendar-event-guests-confirm')?.addEventListener('click', confirmCalendarEventGuestsModal);
 
     document.getElementById('calendar-month-grid')?.addEventListener('click', event => {
         const eventBtn = event.target.closest('[data-calendar-event-id]');

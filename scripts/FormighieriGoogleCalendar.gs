@@ -83,6 +83,65 @@ function parseFgpEventDateTime_(eventDate, eventTime) {
   return new Date(year, month - 1, day, hours, minutes, 0);
 }
 
+function normalizeFgpAttendeeEmails_(emails) {
+  var list = [];
+  if (!emails) return list;
+  if (!Array.isArray(emails)) return list;
+  var seen = {};
+  emails.forEach(function(item) {
+    var email = String(item || '').trim().toLowerCase();
+    if (!email || email.indexOf('@') < 1) return;
+    if (seen[email]) return;
+    seen[email] = true;
+    list.push(email);
+  });
+  return list;
+}
+
+/**
+ * Convidados na UI do Google Agenda (painel lateral) — CalendarApp.addGuest,
+ * mais confiável que patch na API v3 para eventos criados com CalendarApp.
+ */
+function syncFgpGoogleEventAttendees_(cal, googleEvent, attendeeEmails) {
+  void cal;
+  var emails = normalizeFgpAttendeeEmails_(attendeeEmails);
+  if (!googleEvent) return false;
+
+  try {
+    var targetSet = {};
+    emails.forEach(function(email) {
+      targetSet[email] = true;
+    });
+
+    var currentGuests = googleEvent.getGuestList();
+    currentGuests.forEach(function(guest) {
+      var email = String(guest.getEmail() || '').trim().toLowerCase();
+      if (email && !targetSet[email]) {
+        try {
+          googleEvent.removeGuest(email);
+        } catch (ignored) {}
+      }
+    });
+
+    var remainingSet = {};
+    googleEvent.getGuestList().forEach(function(guest) {
+      var email = String(guest.getEmail() || '').trim().toLowerCase();
+      if (email) remainingSet[email] = true;
+    });
+
+    emails.forEach(function(email) {
+      if (remainingSet[email]) return;
+      try {
+        googleEvent.addGuest(email);
+      } catch (ignored) {}
+    });
+
+    return true;
+  } catch (ignored) {
+    return false;
+  }
+}
+
 function applyFgpGoogleEventColor_(cal, googleEvent, calendar) {
   var colorHex = String(calendar.colorHex || '').trim().toLowerCase();
   var googleEventColor = String(calendar.googleEventColor || '').trim();
@@ -193,6 +252,7 @@ function upsertFgpCalendarEvent_(calendar) {
         existing.setDescription(description);
         existing.setLocation(location);
         applyFgpGoogleEventColor_(cal, existing, calendar);
+        syncFgpGoogleEventAttendees_(cal, existing, calendar.attendeeEmails);
         return { ok: true, googleCalendarEventId: existing.getId() };
       }
     } catch (ignored) {}
@@ -203,6 +263,7 @@ function upsertFgpCalendarEvent_(calendar) {
     location: location
   });
   applyFgpGoogleEventColor_(cal, created, calendar);
+  syncFgpGoogleEventAttendees_(cal, created, calendar.attendeeEmails);
   return { ok: true, googleCalendarEventId: created.getId() };
 }
 
