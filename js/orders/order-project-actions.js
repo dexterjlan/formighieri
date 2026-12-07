@@ -925,6 +925,16 @@ async function handleOrderProjectAction(button) {
                 }
             }
             break;
+        case 'project-descriptive':
+            if (typeof openOrderProjectDescriptiveModal === 'function' && projectId) {
+                await openOrderProjectDescriptiveModal(projectId, projectName);
+            }
+            break;
+        case 'project-appliances':
+            if (typeof openOrderProjectAppliancesModal === 'function' && projectId) {
+                await openOrderProjectAppliancesModal(projectId, projectName);
+            }
+            break;
         default:
             break;
     }

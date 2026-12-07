@@ -91,6 +91,12 @@ function initAppEvents() {
     bindOrderEvents();
     bindOrderExportEvents();
     bindOrderProjectEvents();
+    if (typeof bindOrderProjectDescriptiveModalEvents === 'function') {
+        bindOrderProjectDescriptiveModalEvents();
+    }
+    if (typeof bindOrderProjectAppliancesModalEvents === 'function') {
+        bindOrderProjectAppliancesModalEvents();
+    }
     if (typeof bindExternalAssemblyInspectionEvents === 'function') bindExternalAssemblyInspectionEvents();
     bindProjectCharacteristicsEvents();
     if (typeof bindThirdPartyProjectTabEvents === 'function') {
@@ -127,6 +133,9 @@ function initAppEvents() {
     if (typeof bindExpedicaoUnloadingEvents === 'function') bindExpedicaoUnloadingEvents();
     if (typeof bindGestaoPurchaseReasonEvents === 'function') bindGestaoPurchaseReasonEvents();
     if (typeof bindGestaoWpsItemTypeEvents === 'function') bindGestaoWpsItemTypeEvents();
+    if (typeof bindGestaoOrderProjectApplianceTypeEvents === 'function') {
+        bindGestaoOrderProjectApplianceTypeEvents();
+    }
     bindPesquisasEvents();
     if (typeof bindView3dEvents === 'function') bindView3dEvents();
     bindUsersAdminEvents();

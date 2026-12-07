@@ -13,7 +13,8 @@ const DRIVE_FILE_FOLDER_KIND = {
     EXTERNAL_ASSEMBLY_INSPECTION: 'externalAssemblyInspection',
     EXTERNAL_ASSEMBLY_INSPECTION_RESPONSE: 'externalAssemblyInspectionResponse',
     EXPEDITION_PICKUP: 'expeditionPickup',
-    EXPEDITION_FUELING: 'expeditionFueling'
+    EXPEDITION_FUELING: 'expeditionFueling',
+    PROJECT_APPLIANCE: 'projectAppliance'
 };
 
 const DRIVE_FILE_ENTITY_TYPE = {
@@ -27,7 +28,8 @@ const DRIVE_FILE_ENTITY_TYPE = {
     IMPLEMENTATION_PURCHASE_ITEM: 'ImplementationPurchaseItem',
     ASSISTANCE_REQUEST: 'AssistanceRequest',
     EXTERNAL_ASSEMBLY_INSPECTION_ACTIVITY: 'ExternalAssemblyInspectionActivity',
-    EXPEDITION_ROUTE_STOP_ITEM: 'ExpeditionRouteStopItem'
+    EXPEDITION_ROUTE_STOP_ITEM: 'ExpeditionRouteStopItem',
+    ORDER_PROJECT_APPLIANCE: 'OrderProjectAppliance'
 };
 
 const DRIVE_FILE_FOLDER_NAMES = {
@@ -42,7 +44,8 @@ const DRIVE_FILE_FOLDER_NAMES = {
     [DRIVE_FILE_FOLDER_KIND.EXTERNAL_ASSEMBLY_INSPECTION]: 'vistoria',
     [DRIVE_FILE_FOLDER_KIND.EXTERNAL_ASSEMBLY_INSPECTION_RESPONSE]: 'vistoria',
     [DRIVE_FILE_FOLDER_KIND.EXPEDITION_PICKUP]: 'coleta',
-    [DRIVE_FILE_FOLDER_KIND.EXPEDITION_FUELING]: 'abastecimento'
+    [DRIVE_FILE_FOLDER_KIND.EXPEDITION_FUELING]: 'abastecimento',
+    [DRIVE_FILE_FOLDER_KIND.PROJECT_APPLIANCE]: 'eletros'
 };
 
 const DRIVE_FILE_IMPLEMENTATION_LIST_EXTENSIONS = ['pdf'];
@@ -109,6 +112,7 @@ function isImageDriveFolderKind(folderKind) {
 
 function allowedDriveExtensionsForFolderKind(folderKind) {
     if (folderKind === DRIVE_FILE_FOLDER_KIND.DESCRIPTIVE
+        || folderKind === DRIVE_FILE_FOLDER_KIND.PROJECT_APPLIANCE
         || folderKind === DRIVE_FILE_FOLDER_KIND.IMPLEMENTATION_LIST
         || folderKind === DRIVE_FILE_FOLDER_KIND.ASSISTANCE_QUOTE) {
         return DRIVE_FILE_IMPLEMENTATION_LIST_EXTENSIONS;
@@ -482,6 +486,7 @@ function validateDriveUploadFiles(files, folderKind = DRIVE_FILE_FOLDER_KIND.DET
     const invalidType = list.find(file => !allowed.includes(getDriveFileExtension(file?.name)));
     if (invalidType) {
         if (folderKind === DRIVE_FILE_FOLDER_KIND.DESCRIPTIVE
+            || folderKind === DRIVE_FILE_FOLDER_KIND.PROJECT_APPLIANCE
             || folderKind === DRIVE_FILE_FOLDER_KIND.IMPLEMENTATION_LIST
             || folderKind === DRIVE_FILE_FOLDER_KIND.ASSISTANCE_QUOTE) {
             return `O arquivo "${invalidType.name}" não é permitido. Envie apenas PDF.`;

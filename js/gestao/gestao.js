@@ -24,7 +24,7 @@ function setGestaoProjectFormLoading(active, message = 'Processando...', status 
     gestaoProjectFormOverlay?.setLoading(active, message, status);
 }
 
-const GESTAO_CADASTRO_NAV_KEYS = ['pedido', 'alterar-status-projeto', 'alterar-status-terceiros', 'agrupar-projetos', 'clientes', 'architects', 'addr', 'marceneiros', 'factory-roles', 'factory-employees', 'montadores', 'characteristics', 'third-party-subtypes', 'purchase-reasons', 'wps-item-types', 'woodwork-checklist-items'];
+const GESTAO_CADASTRO_NAV_KEYS = ['pedido', 'alterar-status-projeto', 'alterar-status-terceiros', 'agrupar-projetos', 'clientes', 'architects', 'addr', 'marceneiros', 'factory-roles', 'factory-employees', 'montadores', 'characteristics', 'third-party-subtypes', 'purchase-reasons', 'wps-item-types', 'order-project-appliance-types', 'woodwork-checklist-items'];
 
 function setGestaoCadastroSaveOverlayLoading(active, message = 'Salvando...', status = 'loading') {
     if (typeof getAppGlobalOverlayConfig !== 'function') return;
@@ -102,6 +102,7 @@ function setGestaoNavActive(navKey) {
         'third-party-subtypes': document.getElementById('gestao-nav-third-party-subtypes'),
         'purchase-reasons': document.getElementById('gestao-nav-purchase-reasons'),
         'wps-item-types': document.getElementById('gestao-nav-wps-item-types'),
+        'order-project-appliance-types': document.getElementById('gestao-nav-order-project-appliance-types'),
         'woodwork-checklist-items': document.getElementById('gestao-nav-woodwork-checklist-items'),
         'montagem-programacao': document.getElementById('gestao-nav-montagem-programacao'),
         dashboard: document.getElementById('gestao-nav-dashboard'),
@@ -320,6 +321,7 @@ function hideAllGestaoPanels() {
     document.getElementById('gestao-third-party-subtypes-panel')?.classList.add('hidden');
     document.getElementById('gestao-purchase-reasons-panel')?.classList.add('hidden');
     document.getElementById('gestao-wps-item-types-panel')?.classList.add('hidden');
+    document.getElementById('gestao-order-project-appliance-types-panel')?.classList.add('hidden');
     document.getElementById('gestao-woodwork-checklist-items-panel')?.classList.add('hidden');
     document.getElementById('gestao-compra-status-panel')?.classList.add('hidden');
     document.getElementById('gestao-montagem-programacao-panel')?.classList.add('hidden');
@@ -1418,6 +1420,15 @@ function showGestaoWpsItemTypesPanel() {
     if (typeof loadGestaoWpsItemTypesList === 'function') loadGestaoWpsItemTypesList();
 }
 
+function showGestaoOrderProjectApplianceTypesPanel() {
+    hideAllGestaoPanels();
+    document.getElementById('gestao-order-project-appliance-types-panel')?.classList.remove('hidden');
+    setGestaoNavActive('order-project-appliance-types');
+    if (typeof loadGestaoOrderProjectApplianceTypesList === 'function') {
+        loadGestaoOrderProjectApplianceTypesList();
+    }
+}
+
 function showGestaoThirdPartySubtypesPanel() {
     hideAllGestaoPanels();
     document.getElementById('gestao-third-party-subtypes-panel')?.classList.remove('hidden');
@@ -1680,6 +1691,10 @@ function bindGestaoEvents() {
     document.getElementById('gestao-nav-wps-item-types')?.addEventListener('click', async () => {
         editingGestaoOrderId = null;
         showGestaoWpsItemTypesPanel();
+    });
+    document.getElementById('gestao-nav-order-project-appliance-types')?.addEventListener('click', async () => {
+        editingGestaoOrderId = null;
+        showGestaoOrderProjectApplianceTypesPanel();
     });
     document.getElementById('gestao-nav-third-party-subtypes')?.addEventListener('click', async () => {
         editingGestaoOrderId = null;

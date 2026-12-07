@@ -149,5 +149,42 @@ async function notifyMatrixTechnicalReviewerAssignedToProject(options = {}) {
 
 window.fetchAppUserDisplayNameById = fetchAppUserDisplayNameById;
 window.projectsMatrixRoomNotifier = projectsMatrixRoomNotifier;
+async function notifyMatrixOrderProjectDescriptiveUpdated(options = {}) {
+    const designerId = Number(options.designerId);
+    const orderId = Number(options.orderId);
+    const orderProjectIds = [Number(options.orderProjectId)].filter(Boolean);
+    if (!NOTIFICATIONS_ENABLED || !designerId || !orderId || !orderProjectIds.length) {
+        return null;
+    }
+
+    try {
+        const mentionTargets = typeof fetchAppUsersMatrixMentionTargets === 'function'
+            ? await fetchAppUsersMatrixMentionTargets([designerId])
+            : [];
+        const context = await buildMatrixDesignerAssignmentContext({
+            orderId,
+            orderProjectIds,
+            designerId
+        });
+        const actorName = currentUser?.name || 'Sistema';
+        const projectLabel = context.projectNames?.length > 1
+            ? `Projetos: ${context.projectNames.join(', ')}`
+            : `Projeto: ${options.projectName || context.projectNames?.[0] || '—'}`;
+
+        const lines = [
+            '📝 Descritivo do projeto atualizado',
+            `Pedido ${context.orderCode} · ${context.clientName}`,
+            projectLabel,
+            `Por: ${actorName}`
+        ];
+
+        return await projectsMatrixRoomNotifier.send(lines, { mentionTargets });
+    } catch (error) {
+        console.warn('notifyMatrixOrderProjectDescriptiveUpdated:', error);
+        return null;
+    }
+}
+
 window.notifyMatrixDesignerAssignedToProject = notifyMatrixDesignerAssignedToProject;
 window.notifyMatrixTechnicalReviewerAssignedToProject = notifyMatrixTechnicalReviewerAssignedToProject;
+window.notifyMatrixOrderProjectDescriptiveUpdated = notifyMatrixOrderProjectDescriptiveUpdated;

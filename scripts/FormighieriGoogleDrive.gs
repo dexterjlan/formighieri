@@ -36,7 +36,8 @@ var FGP_DRIVE_FOLDER_KIND = {
   externalassemblyinspection: 'vistoria',
   externalassemblyinspectionresponse: 'vistoria',
   expeditionpickup: 'coleta',
-  expeditionfueling: 'abastecimento'
+  expeditionfueling: 'abastecimento',
+  projectappliance: 'eletros'
 };
 
 function handleDrivePostRequest_(body) {

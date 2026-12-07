@@ -8683,3 +8683,66 @@ body.deal-won-celebration-open {
         box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.45);
     }
 }
+
+/* Descritivo do projeto (Quill) */
+.order-project-descriptive-quill {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background: #fff;
+    font-family: Outfit, system-ui, sans-serif;
+}
+
+.order-project-descriptive-quill .ql-toolbar.ql-snow {
+    border: none;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+    padding: 0.5rem 0.65rem;
+}
+
+.order-project-descriptive-quill .ql-container.ql-snow {
+    border: none;
+    font-size: 0.875rem;
+    color: #334155;
+}
+
+.order-project-descriptive-quill .ql-editor {
+    min-height: 220px;
+    max-height: 45vh;
+    overflow-y: auto;
+    line-height: 1.55;
+}
+
+.order-project-descriptive-quill .ql-editor.ql-blank::before {
+    color: #94a3b8;
+    font-style: normal;
+}
+
+.order-project-descriptive-quill--readonly .ql-toolbar.ql-snow {
+    display: none;
+}
+
+.order-project-descriptive-quill--readonly .ql-container.ql-snow {
+    background: #f8fafc;
+}
+
+.order-project-descriptive-quill .ql-snow.ql-toolbar button:hover,
+.order-project-descriptive-quill .ql-snow .ql-toolbar button:hover,
+.order-project-descriptive-quill .ql-snow.ql-toolbar button.ql-active,
+.order-project-descriptive-quill .ql-snow .ql-toolbar button.ql-active {
+    color: #0f766e;
+}
+
+.order-project-descriptive-quill .ql-snow.ql-toolbar button:hover .ql-stroke,
+.order-project-descriptive-quill .ql-snow .ql-toolbar button:hover .ql-stroke,
+.order-project-descriptive-quill .ql-snow.ql-toolbar button.ql-active .ql-stroke,
+.order-project-descriptive-quill .ql-snow .ql-toolbar button.ql-active .ql-stroke {
+    stroke: #0f766e;
+}
+
+.order-project-descriptive-quill .ql-snow.ql-toolbar button:hover .ql-fill,
+.order-project-descriptive-quill .ql-snow .ql-toolbar button:hover .ql-fill,
+.order-project-descriptive-quill .ql-snow.ql-toolbar button.ql-active .ql-fill,
+.order-project-descriptive-quill .ql-snow .ql-toolbar button.ql-active .ql-fill {
+    fill: #0f766e;
+}

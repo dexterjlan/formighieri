@@ -224,6 +224,14 @@ async function restoreGestaoView(state) {
             if (typeof showGestaoPurchaseReasonsPanel === 'function') showGestaoPurchaseReasonsPanel();
             if (typeof loadGestaoPurchaseReasonsList === 'function') loadGestaoPurchaseReasonsList();
         },
+        'wps-item-types': () => {
+            if (typeof showGestaoWpsItemTypesPanel === 'function') showGestaoWpsItemTypesPanel();
+        },
+        'order-project-appliance-types': () => {
+            if (typeof showGestaoOrderProjectApplianceTypesPanel === 'function') {
+                showGestaoOrderProjectApplianceTypesPanel();
+            }
+        },
         'woodwork-checklist-items': () => {
             if (typeof showGestaoWoodworkChecklistItemsPanel === 'function') showGestaoWoodworkChecklistItemsPanel();
         }

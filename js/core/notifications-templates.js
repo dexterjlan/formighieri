@@ -682,7 +682,8 @@ const PROCESS_EMAIL_TITLE = {
     third_party_project_status: 'Projeto de Terceiros — Atualização de Status',
     third_party_designer_assigned: 'Projeto de Terceiros Atribuído',
     technical_reviewer_revision_started: 'Revisão Iniciada',
-    technical_reviewer_assigned: 'Revisor técnico associado'
+    technical_reviewer_assigned: 'Revisor técnico associado',
+    order_project_descriptive_updated: 'Descritivo do projeto atualizado'
 };
 function buildProcessEmailSubject(eventType, orderCode, clientName) {
     const prefix = PROCESS_EMAIL_TITLE[eventType] || 'Atualização de Processo';

@@ -465,6 +465,9 @@ function appendOrderProjectGridItem(container, project, orderId, actionContext, 
                 data-project-id="${projectId}">
                 Detalhes
             </button>`;
+    const descriptiveApplianceButtonsHtml = typeof renderOrderProjectDescriptiveApplianceButtonsHtml === 'function'
+        ? renderOrderProjectDescriptiveApplianceButtonsHtml(project, orderId, hideActions)
+        : '';
     const aggregatorToggleHtml = !nested && aggregatorChildCount > 0
         ? `<button type="button"
                 class="order-project-aggregator-toggle inline-flex items-center gap-0.5 shrink-0 text-[10px] font-semibold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 px-1.5 py-0.5 rounded-md"
@@ -486,6 +489,7 @@ function appendOrderProjectGridItem(container, project, orderId, actionContext, 
                 <div class="flex flex-wrap items-center gap-1.5">
                     ${aggregatorToggleHtml}
                     <span class="text-xs ${nested ? 'font-medium text-slate-600' : 'font-semibold text-slate-800'} truncate" title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</span>
+                    ${descriptiveApplianceButtonsHtml}
                     ${detailsButtonHtml}
                     ${aggregatorBadge}
                     ${renderComplementarProjectNoticeHtml(project)}

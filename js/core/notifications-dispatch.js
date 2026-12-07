@@ -800,6 +800,57 @@ async function notifyOrderProjectStatusChangeEmail(options = {}) {
 
 window.notifyOrderProjectStatusChangeEmail = notifyOrderProjectStatusChangeEmail;
 
+async function notifyOrderProjectDescriptiveUpdatedEmail(options = {}) {
+    const designerId = Number(options.designerId);
+    const orderId = Number(options.orderId);
+    const orderProjectId = Number(options.orderProjectId);
+    if (!NOTIFICATIONS_ENABLED || !designerId || !orderId || !orderProjectId) return;
+
+    if (!isGoogleAppsScriptConfigured()) {
+        console.info('notifyOrderProjectDescriptiveUpdatedEmail: Google Apps Script não configurado.');
+        return;
+    }
+
+    try {
+        const recipientEmail = await fetchDesignerEmailById(designerId);
+        if (!recipientEmail) return;
+
+        const payload = await buildProcessNotificationPayload('order_project_descriptive_updated', {
+            orderId,
+            orderProjectIds: [orderProjectId],
+            designerId,
+            includeProjetista: true,
+            showProjectDetails: false,
+            projectSectionTitle: 'Projeto',
+            accentColor: '#0f766e',
+            extraFields: [
+                { label: 'Alteração', value: 'O descritivo comercial do projeto foi atualizado. Confira no FGP (Pedido → lista de projetos → Descritivo).' }
+            ]
+        });
+
+        const subject = buildProjectStatusEmailSubject(
+            'Descritivo atualizado',
+            payload.orderCode,
+            payload.clientName
+        );
+        const body = buildProcessEmailBody(payload);
+        const html = buildProcessEmailHtml(payload);
+
+        await sendEmailViaGoogleAppsScript({
+            to_email: recipientEmail,
+            from_name: NOTIFICATION_FROM_NAME,
+            reply_to: NOTIFICATION_FROM_EMAIL,
+            subject,
+            message_body: body,
+            message_html: html
+        });
+    } catch (err) {
+        console.warn('notifyOrderProjectDescriptiveUpdatedEmail:', err);
+    }
+}
+
+window.notifyOrderProjectDescriptiveUpdatedEmail = notifyOrderProjectDescriptiveUpdatedEmail;
+
 async function notifyDesignerAssignedToProjectEmail(options = {}) {
     const { orderId, orderProjectIds = [], designerId = null } = options;
     if (!NOTIFICATIONS_ENABLED || !orderId || !orderProjectIds.length || !designerId) return;
