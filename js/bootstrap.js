@@ -113,6 +113,7 @@ const SCRIPTS = [
     'js/gestao/gestao-agrupar-projetos.js',
     'js/gestao/gestao-create-detailing.js',
     'js/gestao/gestao-cancel-detailing.js',
+    'js/gestao/gestao-control-panel.js',
     'js/gestao/gestao-dashboard.js',
     'js/gestao/gestao-relatorios.js',
     'js/gestao/gestao-programacao-producao.js',

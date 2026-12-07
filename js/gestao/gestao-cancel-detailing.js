@@ -4,21 +4,21 @@ const gestaoCancelDetailingOverlay = typeof createAppOverlayHelper === 'function
     ? createAppOverlayHelper('gestao-cancel-detailing')
     : null;
 
-const GESTAO_CANCEL_DETAILING_NOT_READY_STATUSES = [
-    typeof DETALHAMENTO_STATUS_AGUARDANDO !== 'undefined' ? DETALHAMENTO_STATUS_AGUARDANDO : 'Aguardando Detalhamento',
-    typeof DETALHAMENTO_STATUS_EM_ANDAMENTO !== 'undefined' ? DETALHAMENTO_STATUS_EM_ANDAMENTO : 'Detalhamento'
-];
-
 const GESTAO_CANCEL_DETAILING_STATUS_CANCELADO = typeof DETALHAMENTO_STATUS_CANCELADO !== 'undefined'
     ? DETALHAMENTO_STATUS_CANCELADO
     : 'Cancelado';
+
+const GESTAO_CANCEL_DETAILING_STATUS_PRONTO = 'Pronto';
+
+const GESTAO_CANCEL_DETAILING_STATUS_AGUARDANDO = 'Aguardando Detalhamento';
+const GESTAO_CANCEL_DETAILING_STATUS_EM_ANDAMENTO = 'Detalhamento';
 
 function getGestaoCancelDetailingSelect() {
     const orderSelect = typeof getSalesOrderMinimalEmbedSelect === 'function'
         ? getSalesOrderMinimalEmbedSelect()
         : 'id, orderCode, clientId, client:Client(name)';
     return `
-        id, orderProjectId, detailingType, status, createdAt,
+        id, orderProjectId, detailingType, status, startedAt, createdAt,
         orderProject:OrderProject(
             id, orderId, projectCode, name, statusId,
             order:salesOrders(${orderSelect}),
@@ -76,49 +76,71 @@ function matchesGestaoCancelDetailingFilters(row, filters = {}) {
     return true;
 }
 
-function isGestaoCancelDetailingRowEligible(row) {
-    if (typeof isDetailingStatusCanceled === 'function' && isDetailingStatusCanceled(row?.status)) {
+function canGestaoValidateDetailingStatus(status) {
+    const normalized = String(status || '').trim();
+    return normalized !== GESTAO_CANCEL_DETAILING_STATUS_PRONTO
+        && normalized !== GESTAO_CANCEL_DETAILING_STATUS_CANCELADO;
+}
+
+function canGestaoCancelDetailingStatus(status) {
+    const normalized = String(status || '').trim();
+    if (typeof isDetailingStatusCanceled === 'function' && isDetailingStatusCanceled(normalized)) {
         return false;
     }
-    return String(row?.status || '').trim() !== GESTAO_CANCEL_DETAILING_STATUS_CANCELADO;
+    return normalized !== GESTAO_CANCEL_DETAILING_STATUS_CANCELADO;
+}
+
+function canGestaoReopenDetailingStatus(status) {
+    const normalized = String(status || '').trim();
+    return normalized === GESTAO_CANCEL_DETAILING_STATUS_PRONTO
+        || normalized === GESTAO_CANCEL_DETAILING_STATUS_CANCELADO;
+}
+
+function resolveGestaoReopenDetailingTargetStatus(startedAt) {
+    return startedAt
+        ? GESTAO_CANCEL_DETAILING_STATUS_EM_ANDAMENTO
+        : GESTAO_CANCEL_DETAILING_STATUS_AGUARDANDO;
+}
+
+function formatGestaoReopenDetailingTargetLabel(targetStatus) {
+    return targetStatus === GESTAO_CANCEL_DETAILING_STATUS_EM_ANDAMENTO
+        ? 'Detalhamento (em andamento)'
+        : 'Aguardando Detalhamento';
 }
 
 async function fetchGestaoCancelDetailingRows(filters = {}) {
     let { data, error } = await supabaseClient
         .from('Detailing')
         .select(getGestaoCancelDetailingSelect())
-        .in('status', GESTAO_CANCEL_DETAILING_NOT_READY_STATUSES)
         .order('createdAt', { ascending: false })
-        .limit(400);
+        .limit(500);
 
     if (error?.message?.includes('projectStatus')) {
         ({ data, error } = await supabaseClient
             .from('Detailing')
             .select(`
-                id, orderProjectId, detailingType, status, createdAt,
+                id, orderProjectId, detailingType, status, startedAt, createdAt,
                 orderProject:OrderProject(
                     id, orderId, projectCode, name, statusId,
                     order:salesOrders(id, orderCode, clientId, client:Client(name))
                 )
             `)
-            .in('status', GESTAO_CANCEL_DETAILING_NOT_READY_STATUSES)
             .order('createdAt', { ascending: false })
-            .limit(400));
+            .limit(500));
     }
 
     if (error?.message?.includes('detailingType')) {
         ({ data, error } = await supabaseClient
             .from('Detailing')
             .select(`
-                id, orderProjectId, status, createdAt,
+                id, orderProjectId, status, startedAt, createdAt,
                 orderProject:OrderProject(
                     id, orderId, projectCode, name, statusId,
                     order:salesOrders(id, orderCode, clientId, client:Client(name))
                 )
             `)
-            .in('status', GESTAO_CANCEL_DETAILING_NOT_READY_STATUSES)
             .order('createdAt', { ascending: false })
-            .limit(400));
+            .limit(500));
     }
 
     if (error?.message?.includes('Detailing')) {
@@ -127,7 +149,6 @@ async function fetchGestaoCancelDetailingRows(filters = {}) {
     if (error) throw new Error(error.message);
 
     return (data || [])
-        .filter(row => isGestaoCancelDetailingRowEligible(row))
         .filter(row => matchesGestaoCancelDetailingFilters(row, filters))
         .filter(row => !(typeof isOrderProjectGroupedChild === 'function'
             && isOrderProjectGroupedChild(row.orderProject)));
@@ -152,7 +173,7 @@ function renderGestaoCancelDetailingList(rows = gestaoCancelDetailingRowsCache) 
 
     if (!rows.length) {
         tbody.innerHTML = renderGestaoCancelDetailingEmptyRow(
-            'Nenhum projeto com detalhamento não finalizado para os filtros informados.'
+            'Nenhum detalhamento encontrado para os filtros informados.'
         );
         return;
     }
@@ -172,6 +193,49 @@ function renderGestaoCancelDetailingList(rows = gestaoCancelDetailingRowsCache) 
             ? formatDetailingTypeLabel(row.detailingType)
             : 'Montagem';
 
+        const showValidate = canGestaoValidateDetailingStatus(detailingStatus);
+        const showCancel = canGestaoCancelDetailingStatus(detailingStatus);
+        const showReopen = canGestaoReopenDetailingStatus(detailingStatus);
+        const reopenTargetStatus = resolveGestaoReopenDetailingTargetStatus(row.startedAt);
+        const reopenButtonHtml = showReopen
+            ? `<button type="button"
+                    class="gestao-change-detailing-reopen text-[10px] bg-indigo-700 text-white hover:bg-indigo-800 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
+                    data-detailing-id="${row.id}"
+                    data-project-name="${escapeHtml(projectName)}"
+                    data-order-code="${escapeHtml(project.order?.orderCode || '')}"
+                    data-detailing-type-label="${escapeHtml(typeLabel)}"
+                    data-started-at="${escapeHtml(row.startedAt || '')}"
+                    data-target-status="${escapeHtml(reopenTargetStatus)}">
+                    Reabrir
+                </button>`
+            : '';
+        const validateButtonHtml = showValidate
+            ? `<button type="button"
+                    class="gestao-change-detailing-validate text-[10px] bg-teal-700 text-white hover:bg-teal-800 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
+                    data-detailing-id="${row.id}"
+                    data-project-id="${Number(project.id)}"
+                    data-project-name="${escapeHtml(projectName)}"
+                    data-order-code="${escapeHtml(project.order?.orderCode || '')}"
+                    data-detailing-type-label="${escapeHtml(typeLabel)}"
+                    data-current-status="${escapeHtml(detailingStatus)}">
+                    Validar
+                </button>`
+            : '';
+        const cancelButtonHtml = showCancel
+            ? `<button type="button"
+                    class="gestao-cancel-detailing-cancel text-[10px] bg-rose-700 text-white hover:bg-rose-800 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
+                    data-detailing-id="${row.id}"
+                    data-project-id="${Number(project.id)}"
+                    data-project-name="${escapeHtml(projectName)}"
+                    data-order-code="${escapeHtml(project.order?.orderCode || '')}"
+                    data-detailing-type-label="${escapeHtml(typeLabel)}">
+                    Cancelar
+                </button>`
+            : '';
+        const actionsHtml = validateButtonHtml || cancelButtonHtml || reopenButtonHtml
+            ? `<div class="flex flex-wrap justify-end gap-1">${reopenButtonHtml}${validateButtonHtml}${cancelButtonHtml}</div>`
+            : '<span class="text-[10px] text-slate-300">—</span>';
+
         return `
             <tr data-detailing-id="${row.id}" data-project-id="${project.id}">
                 <td class="p-3 font-mono text-xs text-indigo-800 whitespace-nowrap">${escapeHtml(project.order?.orderCode || '—')}</td>
@@ -188,17 +252,7 @@ function renderGestaoCancelDetailingList(rows = gestaoCancelDetailingRowsCache) 
                         ${escapeHtml(projectStatus)}
                     </span>
                 </td>
-                <td class="p-3 text-right">
-                    <button type="button"
-                        class="gestao-cancel-detailing-cancel text-[10px] bg-rose-700 text-white hover:bg-rose-800 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
-                        data-detailing-id="${row.id}"
-                        data-project-id="${Number(project.id)}"
-                        data-project-name="${escapeHtml(projectName)}"
-                        data-order-code="${escapeHtml(project.order?.orderCode || '')}"
-                        data-detailing-type-label="${escapeHtml(typeLabel)}">
-                        Cancelar
-                    </button>
-                </td>
+                <td class="p-3 text-right">${actionsHtml}</td>
             </tr>
         `;
     }).join('');
@@ -236,41 +290,46 @@ function resetGestaoCancelDetailingFilters() {
     if (clientInput) clientInput.value = '';
 }
 
-async function cancelGestaoDetailingRecord(detailingId, projectName, orderCode, detailingTypeLabel) {
+async function updateGestaoDetailingStatus(detailingId, newStatus, options = {}) {
     if (!isAdmin()) {
-        alertAppDialog('Somente administradores podem cancelar detalhamento por esta tela.', { variant: 'warning', title: 'Aviso' });
+        alertAppDialog('Somente administradores podem alterar o status do detalhamento por esta tela.', { variant: 'warning', title: 'Aviso' });
         return;
     }
 
     const key = Number(detailingId);
-    if (!key) {
+    if (!key || !newStatus) {
         alertAppDialog('Detalhamento inválido.', { variant: 'warning', title: 'Aviso' });
         return;
     }
 
-    const label = [orderCode, projectName].filter(Boolean).join(' — ') || projectName || 'projeto';
-    const typePart = detailingTypeLabel ? ` (${detailingTypeLabel})` : '';
-    const confirmed = await confirmAppDialog(
-        `Cancelar o detalhamento${typePart} de "${label}"? O status do detalhamento passará para Cancelado. O projeto não será alterado.`,
-        { title: 'Cancelar detalhamento', confirmLabel: 'Cancelar detalhamento', variant: 'danger' }
-    );
-    if (!confirmed) return;
+    const now = new Date().toISOString();
+    const userId = currentUser?.id || null;
+    const payload = {
+        status: newStatus,
+        updatedAt: now,
+        updatedById: userId
+    };
+
+    if (newStatus === GESTAO_CANCEL_DETAILING_STATUS_PRONTO) {
+        payload.completedAt = now;
+    }
+    if (options.clearCompletedAt) {
+        payload.completedAt = null;
+    }
 
     try {
-        setGestaoCancelDetailingLoading(true, 'Cancelando detalhamento...');
+        setGestaoCancelDetailingLoading(true, options.loadingMessage || 'Salvando...');
 
-        const now = new Date().toISOString();
-        const { error } = await supabaseClient
+        const { data, error } = await supabaseClient
             .from('Detailing')
-            .update({
-                status: GESTAO_CANCEL_DETAILING_STATUS_CANCELADO,
-                updatedAt: now,
-                updatedById: currentUser?.id || null
-            })
-            .eq('id', key);
+            .update(payload)
+            .eq('id', key)
+            .select('id, orderProjectId, status, designerId, orderProject:OrderProject(name)')
+            .maybeSingle();
 
         if (error) {
-            if (/Detailing_status_check|check constraint|violates check/i.test(error.message || '')) {
+            if (newStatus === GESTAO_CANCEL_DETAILING_STATUS_CANCELADO
+                && /Detailing_status_check|check constraint|violates check/i.test(error.message || '')) {
                 throw new Error(
                     'Status Cancelado ainda não existe no banco. Execute supabase/feats/add-detailing-status-cancelado.sql no Supabase SQL Editor.'
                 );
@@ -278,22 +337,101 @@ async function cancelGestaoDetailingRecord(detailingId, projectName, orderCode, 
             throw error;
         }
 
+        if (newStatus === GESTAO_CANCEL_DETAILING_STATUS_PRONTO
+            && typeof notifyMatrixDetailingCompleted === 'function'
+            && data?.orderProjectId) {
+            setGestaoCancelDetailingLoading(true, 'Enviando notificação...', 'loading');
+            try {
+                await notifyMatrixDetailingCompleted({
+                    orderProjectId: data.orderProjectId,
+                    designerId: data.designerId,
+                    projectName: data.orderProject?.name || options.projectName || '',
+                    designerName: currentUser?.name || ''
+                });
+            } catch (notifyError) {
+                console.warn('updateGestaoDetailingStatus (Matrix):', notifyError);
+            }
+        }
+
         setGestaoCancelDetailingLoading(true, 'Atualizando lista...', 'loading');
         await loadGestaoCancelDetailingList();
-        setGestaoCancelDetailingLoading(true, 'Detalhamento cancelado.', 'success');
+        setGestaoCancelDetailingLoading(true, options.successMessage || 'Status atualizado.', 'success');
         await waitAppOverlay(APP_OVERLAY_SUCCESS_MS);
         setGestaoCancelDetailingLoading(false);
     } catch (error) {
-        console.error('cancelGestaoDetailingRecord:', error);
-        setGestaoCancelDetailingLoading(true, `Erro ao cancelar: ${error.message}`, 'error');
+        console.error('updateGestaoDetailingStatus:', error);
+        setGestaoCancelDetailingLoading(true, `Erro: ${error.message}`, 'error');
         await waitAppOverlay(APP_OVERLAY_ERROR_MS);
         setGestaoCancelDetailingLoading(false);
     }
 }
 
+async function validateGestaoDetailingRecord(detailingId, projectName, orderCode, detailingTypeLabel, currentStatus) {
+    const key = Number(detailingId);
+    if (!key) return;
+
+    const normalizedStatus = String(currentStatus || '').trim();
+    if (normalizedStatus === GESTAO_CANCEL_DETAILING_STATUS_PRONTO) {
+        alertAppDialog('Este detalhamento já está validado (Pronto).');
+        return;
+    }
+
+    const label = [orderCode, projectName].filter(Boolean).join(' — ') || projectName || 'projeto';
+    const typePart = detailingTypeLabel ? ` (${detailingTypeLabel})` : '';
+    const confirmed = await confirmAppDialog(
+        `Validar o detalhamento${typePart} de "${label}"? O status passará para Pronto. O projeto não será alterado.`,
+        { title: 'Validar detalhamento', confirmLabel: 'Validar' }
+    );
+    if (!confirmed) return;
+
+    await updateGestaoDetailingStatus(key, GESTAO_CANCEL_DETAILING_STATUS_PRONTO, {
+        projectName,
+        loadingMessage: 'Validando detalhamento...',
+        successMessage: 'Detalhamento validado (Pronto).'
+    });
+}
+
+async function reopenGestaoDetailingRecord(detailingId, projectName, orderCode, detailingTypeLabel, targetStatus) {
+    const key = Number(detailingId);
+    if (!key || !targetStatus) return;
+
+    const label = [orderCode, projectName].filter(Boolean).join(' — ') || projectName || 'projeto';
+    const typePart = detailingTypeLabel ? ` (${detailingTypeLabel})` : '';
+    const statusLabel = formatGestaoReopenDetailingTargetLabel(targetStatus);
+    const confirmed = await confirmAppDialog(
+        `Reabrir o detalhamento${typePart} de "${label}"? O status voltará para ${statusLabel}, permitindo editar novamente no FGP.`,
+        { title: 'Reabrir detalhamento', confirmLabel: 'Reabrir' }
+    );
+    if (!confirmed) return;
+
+    await updateGestaoDetailingStatus(key, targetStatus, {
+        clearCompletedAt: true,
+        loadingMessage: 'Reabrindo detalhamento...',
+        successMessage: 'Detalhamento reaberto para edição.'
+    });
+}
+
+async function cancelGestaoDetailingRecord(detailingId, projectName, orderCode, detailingTypeLabel) {
+    const key = Number(detailingId);
+    if (!key) return;
+
+    const label = [orderCode, projectName].filter(Boolean).join(' — ') || projectName || 'projeto';
+    const typePart = detailingTypeLabel ? ` (${detailingTypeLabel})` : '';
+    const confirmed = await confirmAppDialog(
+        `Cancelar o detalhamento${typePart} de "${label}"? O status passará para Cancelado. O projeto não será alterado.`,
+        { title: 'Cancelar detalhamento', confirmLabel: 'Cancelar detalhamento', variant: 'danger' }
+    );
+    if (!confirmed) return;
+
+    await updateGestaoDetailingStatus(key, GESTAO_CANCEL_DETAILING_STATUS_CANCELADO, {
+        loadingMessage: 'Cancelando detalhamento...',
+        successMessage: 'Detalhamento cancelado.'
+    });
+}
+
 function showGestaoCancelDetailingPanel() {
     if (!isAdmin()) {
-        alertAppDialog('Somente administradores podem acessar Cancelar Detalhamento.', { variant: 'warning', title: 'Aviso' });
+        alertAppDialog('Somente administradores podem acessar Alterar Status Detalhamento.', { variant: 'warning', title: 'Aviso' });
         return;
     }
 
@@ -318,13 +456,37 @@ function bindGestaoCancelDetailingEvents() {
     });
 
     document.getElementById('gestao-cancel-detailing-list')?.addEventListener('click', async (event) => {
-        const button = event.target.closest('.gestao-cancel-detailing-cancel');
-        if (!button) return;
+        const reopenButton = event.target.closest('.gestao-change-detailing-reopen');
+        if (reopenButton) {
+            await reopenGestaoDetailingRecord(
+                Number(reopenButton.dataset.detailingId),
+                reopenButton.dataset.projectName || '',
+                reopenButton.dataset.orderCode || '',
+                reopenButton.dataset.detailingTypeLabel || '',
+                reopenButton.dataset.targetStatus || ''
+            );
+            return;
+        }
+
+        const validateButton = event.target.closest('.gestao-change-detailing-validate');
+        if (validateButton) {
+            await validateGestaoDetailingRecord(
+                Number(validateButton.dataset.detailingId),
+                validateButton.dataset.projectName || '',
+                validateButton.dataset.orderCode || '',
+                validateButton.dataset.detailingTypeLabel || '',
+                validateButton.dataset.currentStatus || ''
+            );
+            return;
+        }
+
+        const cancelButton = event.target.closest('.gestao-cancel-detailing-cancel');
+        if (!cancelButton) return;
         await cancelGestaoDetailingRecord(
-            Number(button.dataset.detailingId),
-            button.dataset.projectName || '',
-            button.dataset.orderCode || '',
-            button.dataset.detailingTypeLabel || ''
+            Number(cancelButton.dataset.detailingId),
+            cancelButton.dataset.projectName || '',
+            cancelButton.dataset.orderCode || '',
+            cancelButton.dataset.detailingTypeLabel || ''
         );
     });
 }

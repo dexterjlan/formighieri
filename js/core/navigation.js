@@ -168,6 +168,9 @@ async function restoreGestaoView(state) {
             if (typeof showGestaoMontadoresPanel === 'function') showGestaoMontadoresPanel();
             if (typeof loadGestaoMontadoresList === 'function') loadGestaoMontadoresList();
         },
+        'control-panel': () => {
+            if (typeof showGestaoControlPanelPanel === 'function') showGestaoControlPanelPanel();
+        },
         dashboard: () => {
             if (typeof showGestaoDashboardPanel === 'function') showGestaoDashboardPanel();
         },

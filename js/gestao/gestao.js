@@ -105,6 +105,7 @@ function setGestaoNavActive(navKey) {
         'order-project-appliance-types': document.getElementById('gestao-nav-order-project-appliance-types'),
         'woodwork-checklist-items': document.getElementById('gestao-nav-woodwork-checklist-items'),
         'montagem-programacao': document.getElementById('gestao-nav-montagem-programacao'),
+        'control-panel': document.getElementById('gestao-nav-control-panel'),
         dashboard: document.getElementById('gestao-nav-dashboard'),
         kanban: document.getElementById('gestao-nav-kanban'),
         'cronograma-pedido': document.getElementById('gestao-nav-cronograma-pedido'),
@@ -327,6 +328,7 @@ function hideAllGestaoPanels() {
     document.getElementById('gestao-montagem-programacao-panel')?.classList.add('hidden');
     document.getElementById('gestao-programacao-producao-panel')?.classList.add('hidden');
     document.getElementById('gestao-usuarios-panel')?.classList.add('hidden');
+    document.getElementById('gestao-control-panel-panel')?.classList.add('hidden');
     document.getElementById('gestao-dashboard-panel')?.classList.add('hidden');
     document.getElementById('gestao-kanban-panel')?.classList.add('hidden');
     document.getElementById('gestao-cronograma-pedido-panel')?.classList.add('hidden');
@@ -1459,6 +1461,18 @@ function showGestaoUsuariosPanel() {
     }
 }
 
+function showGestaoControlPanelPanel() {
+    hideAllGestaoPanels();
+    document.getElementById('gestao-control-panel-panel')?.classList.remove('hidden');
+    setGestaoNavActive('control-panel');
+    if (typeof initGestaoControlPanelOrderCombobox === 'function') {
+        initGestaoControlPanelOrderCombobox();
+    }
+    if (typeof loadGestaoControlPanelList === 'function') {
+        void loadGestaoControlPanelList();
+    }
+}
+
 function showGestaoDashboardPanel() {
     hideAllGestaoPanels();
     document.getElementById('gestao-dashboard-panel')?.classList.remove('hidden');
@@ -1788,6 +1802,10 @@ function bindGestaoEvents() {
             event.preventDefault();
             deleteGestaoClienteRow(deleteBtn.closest('tr'));
         }
+    });
+    document.getElementById('gestao-nav-control-panel')?.addEventListener('click', async () => {
+        editingGestaoOrderId = null;
+        showGestaoControlPanelPanel();
     });
     document.getElementById('gestao-nav-dashboard')?.addEventListener('click', async () => {
         editingGestaoOrderId = null;

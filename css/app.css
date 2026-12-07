@@ -2167,6 +2167,345 @@ body.gestao-kanban-fullscreen-active {
     min-height: 0;
 }
 
+/* Painel de Controle (Gestão) */
+.gestao-control-panel-panel .gestao-control-panel-content {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.gestao-control-panel-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border-radius: 9999px;
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.gestao-control-panel-order {
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.85rem;
+    background: linear-gradient(180deg, rgb(248 250 252) 0%, rgb(255 255 255) 100%);
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+}
+
+.gestao-control-panel-order[open] {
+    background: #fff;
+}
+
+.gestao-control-panel-order__summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem 0.85rem;
+    padding: 0.85rem 1rem;
+}
+
+.gestao-control-panel-order__summary::-webkit-details-marker {
+    display: none;
+}
+
+.gestao-control-panel-order__chevron {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-right: 2px solid rgb(100 116 139);
+    border-bottom: 2px solid rgb(100 116 139);
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+    flex-shrink: 0;
+    margin-top: -0.15rem;
+}
+
+.gestao-control-panel-order[open] .gestao-control-panel-order__chevron {
+    transform: rotate(45deg);
+    margin-top: 0.1rem;
+}
+
+.gestao-control-panel-order__main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.65rem;
+    min-width: 0;
+    flex: 1 1 12rem;
+}
+
+.gestao-control-panel-order__code {
+    font-size: 0.875rem;
+    font-weight: 800;
+    color: rgb(15 23 42);
+}
+
+.gestao-control-panel-order__client {
+    font-size: 0.8125rem;
+    color: rgb(100 116 139);
+}
+
+.gestao-control-panel-order__aside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.35rem;
+    margin-left: auto;
+    max-width: 100%;
+}
+
+.gestao-control-panel-order__statuses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    justify-content: flex-end;
+}
+
+.gestao-control-panel-order__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0 1rem 1rem;
+    border-top: 1px solid rgb(241 245 249);
+}
+
+.gestao-control-panel-project {
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.85rem;
+    background: #fff;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.03);
+}
+
+.gestao-control-panel-project__summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem 0.65rem;
+    padding: 0.75rem 1rem;
+    background: linear-gradient(90deg, rgb(238 242 255) 0%, rgb(255 255 255) 60%);
+    border-bottom: 1px solid transparent;
+}
+
+.gestao-control-panel-project__summary::-webkit-details-marker {
+    display: none;
+}
+
+.gestao-control-panel-project[open] .gestao-control-panel-project__summary {
+    border-bottom-color: rgb(241 245 249);
+}
+
+.gestao-control-panel-project__chevron {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-right: 2px solid rgb(100 116 139);
+    border-bottom: 2px solid rgb(100 116 139);
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+    flex-shrink: 0;
+}
+
+.gestao-control-panel-project[open] .gestao-control-panel-project__chevron {
+    transform: rotate(45deg);
+}
+
+.gestao-control-panel-project__title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    flex: 1 1 12rem;
+}
+
+.gestao-control-panel-project__title {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: rgb(15 23 42);
+}
+
+.gestao-control-panel-project__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.gestao-control-panel-project__status {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+}
+
+.gestao-control-panel-project__body {
+    padding: 0.85rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.gestao-control-panel-project__grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+    .gestao-control-panel-project__grid {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.gestao-control-panel-section {
+    padding: 0.65rem 0.75rem;
+    border-radius: 0.65rem;
+    border: 1px solid rgb(241 245 249);
+    background: rgb(248 250 252 / 0.65);
+}
+
+.gestao-control-panel-section--terceiros {
+    background: rgb(240 249 255 / 0.75);
+    border-color: rgb(224 242 254);
+}
+
+.gestao-control-panel-section--compras {
+    background: rgb(255 251 235 / 0.7);
+    border-color: rgb(254 243 199);
+}
+
+.gestao-control-panel-section--impl {
+    background: rgb(240 253 250 / 0.75);
+    border-color: rgb(204 251 241);
+}
+
+.gestao-control-panel-section__title {
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgb(100 116 139);
+    margin-bottom: 0.45rem;
+}
+
+.gestao-control-panel-section__title--inline {
+    margin-bottom: 0;
+    margin-right: 0.35rem;
+}
+
+.gestao-control-panel-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.gestao-control-panel-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: rgb(51 65 85);
+    background: #fff;
+    border: 1px solid rgb(226 232 240);
+}
+
+.gestao-control-panel-mini-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.gestao-control-panel-mini-list__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.5rem;
+    font-size: 0.75rem;
+}
+
+.gestao-control-panel-mini-list__label {
+    font-weight: 600;
+    color: rgb(51 65 85);
+}
+
+.gestao-control-panel-table-wrap {
+    overflow-x: auto;
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.55rem;
+    background: #fff;
+}
+
+.gestao-control-panel-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+}
+
+.gestao-control-panel-table thead {
+    background: rgb(248 250 252);
+    color: rgb(100 116 139);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.625rem;
+}
+
+.gestao-control-panel-table th,
+.gestao-control-panel-table td {
+    padding: 0.45rem 0.55rem;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.gestao-control-panel-table tbody tr + tr {
+    border-top: 1px solid rgb(241 245 249);
+}
+
+.gestao-control-panel-table__primary {
+    font-weight: 600;
+    color: rgb(30 41 59);
+}
+
+.gestao-control-panel-impl-block__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.gestao-control-panel-impl-block__meta {
+    font-size: 0.6875rem;
+    color: rgb(100 116 139);
+}
+
+.gestao-control-panel-empty {
+    margin: 0;
+    font-size: 0.75rem;
+    color: rgb(148 163 184);
+}
+
+.gestao-control-panel-empty--muted {
+    color: rgb(100 116 139);
+}
+
+.gestao-control-panel-empty--state {
+    padding: 1.5rem;
+    text-align: center;
+    border: 1px dashed rgb(226 232 240);
+    border-radius: 0.85rem;
+    font-size: 0.875rem;
+    color: rgb(100 116 139);
+}
+
 .gestao-cronograma-pedido__phase {
     margin-bottom: 1.5rem;
     padding: 1rem;
