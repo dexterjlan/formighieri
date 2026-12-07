@@ -468,6 +468,12 @@ function appendOrderProjectGridItem(container, project, orderId, actionContext, 
     const descriptiveApplianceButtonsHtml = typeof renderOrderProjectDescriptiveApplianceButtonsHtml === 'function'
         ? renderOrderProjectDescriptiveApplianceButtonsHtml(project, orderId, hideActions)
         : '';
+    const projectNameColumnButtonsHtml = hideActions
+        ? ''
+        : `${descriptiveApplianceButtonsHtml}${detailsButtonHtml}`;
+    const projectNameColumnButtonsRowHtml = projectNameColumnButtonsHtml
+        ? `<div class="flex flex-wrap items-center gap-1.5 mt-1">${projectNameColumnButtonsHtml}</div>`
+        : '';
     const aggregatorToggleHtml = !nested && aggregatorChildCount > 0
         ? `<button type="button"
                 class="order-project-aggregator-toggle inline-flex items-center gap-0.5 shrink-0 text-[10px] font-semibold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 px-1.5 py-0.5 rounded-md"
@@ -486,16 +492,15 @@ function appendOrderProjectGridItem(container, project, orderId, actionContext, 
     item.innerHTML = `
         <div class="order-projects-grid__row${nested ? ' order-projects-grid__row--nested' : ''}">
             <div class="order-projects-grid__cell order-projects-grid__cell--project min-w-0${nested ? ' order-projects-grid__cell--project-nested' : ''}">
-                <div class="flex flex-wrap items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                     ${aggregatorToggleHtml}
-                    <span class="text-xs ${nested ? 'font-medium text-slate-600' : 'font-semibold text-slate-800'} truncate" title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</span>
-                    ${descriptiveApplianceButtonsHtml}
-                    ${detailsButtonHtml}
+                    <span class="text-xs ${nested ? 'font-medium text-slate-600' : 'font-semibold text-slate-800'} truncate min-w-0 flex-1" title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</span>
                     ${aggregatorBadge}
                     ${renderComplementarProjectNoticeHtml(project)}
                     ${renderReplacedProjectNoticeHtml(project)}
                     ${renderReplacementProjectNoticeHtml(project)}
                 </div>
+                ${projectNameColumnButtonsRowHtml}
             </div>
             <span class="order-projects-grid__cell text-[10px] text-slate-600 truncate" title="Projetista: ${escapeHtml(designerName)}">${escapeHtml(designerName)}</span>
             ${phaseCellHtml}
