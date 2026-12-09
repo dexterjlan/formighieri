@@ -56,6 +56,13 @@ async function persistMontagemInicioProject(entry, montagemInternaStatusId) {
             statusId: montagemInternaStatusId
         }, { updatedById: currentUser.id, updatedAt: now });
     }
+
+    if (typeof applyOrderProjectSubstatusOnStatusChange === 'function') {
+        await applyOrderProjectSubstatusOnStatusChange(entry.projectId, {
+            newStatusName: MONTAGEM_INTERNA_STATUS,
+            previousStatusName: MONTAGEM_EM_PRODUCAO_STATUS
+        });
+    }
 }
 
 async function persistMontagemFimProject(entry, expedicaoStatusId) {

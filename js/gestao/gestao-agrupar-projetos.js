@@ -582,6 +582,27 @@ async function saveGestaoAgruparProjetos() {
             throw new Error(linkError.message);
         }
 
+        const rollbackAggregatorGrouping = async () => {
+            await supabaseClient
+                .from('OrderProject')
+                .update({
+                    aggregatorOrderProjectId: null,
+                    updatedById: currentUser.id,
+                    updatedAt: now
+                })
+                .in('id', selectedIds);
+            await supabaseClient.from('OrderProject').delete().eq('id', aggregatorId);
+        };
+
+        if (typeof migrateMergedOrderProjectRevisionsToAggregator === 'function') {
+            try {
+                await migrateMergedOrderProjectRevisionsToAggregator(aggregatorId, selectedIds);
+            } catch (revisionMigrationError) {
+                await rollbackAggregatorGrouping();
+                throw revisionMigrationError;
+            }
+        }
+
         if (sharedDesignerId && typeof applyOrderProjectDesignerAssignmentToAggregatorChildren === 'function') {
             await applyOrderProjectDesignerAssignmentToAggregatorChildren(
                 aggregatorId,

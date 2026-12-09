@@ -419,6 +419,306 @@ async function moveMergedThirdPartyProjectsToAggregatorFromChildren(
     return { movedIds, deletedIds };
 }
 
+function getOrderProjectAggregatorRevisionTypes() {
+    if (typeof ORDER_PROJECT_REVISION_DB_TYPES !== 'undefined' && ORDER_PROJECT_REVISION_DB_TYPES.length) {
+        return ORDER_PROJECT_REVISION_DB_TYPES;
+    }
+    return ['commercial_technical', 'commercial_commercial', 'technical_reviewer'];
+}
+
+function sortOrderProjectAggregatorRevisionsChronologically(revisions = []) {
+    return [...(revisions || [])].sort((left, right) => {
+        const leftTime = new Date(left?.createdAt || 0).getTime();
+        const rightTime = new Date(right?.createdAt || 0).getTime();
+        if (leftTime !== rightTime) return leftTime - rightTime;
+        return Number(left?.id || 0) - Number(right?.id || 0);
+    });
+}
+
+function getOrderProjectAggregatorRevisionOpenStatus() {
+    return typeof REVISION_STATUS_OPEN !== 'undefined' ? REVISION_STATUS_OPEN : 'open';
+}
+
+function getOrderProjectAggregatorRevisionClosedStatus() {
+    return typeof REVISION_STATUS_CLOSED !== 'undefined' ? REVISION_STATUS_CLOSED : 'closed';
+}
+
+function normalizeOrderProjectAggregatorRevisionStatus(status) {
+    const openStatus = getOrderProjectAggregatorRevisionOpenStatus();
+    const normalized = String(status || '').trim().toLowerCase();
+    return normalized === openStatus ? openStatus : getOrderProjectAggregatorRevisionClosedStatus();
+}
+
+function buildMergedOpenOrderProjectRevisionMeta(revisions = []) {
+    const sorted = sortOrderProjectAggregatorRevisionsChronologically(revisions);
+    if (!sorted.length) return null;
+
+    const openStatus = getOrderProjectAggregatorRevisionOpenStatus();
+
+    return {
+        status: openStatus,
+        revisionStartedAt: sorted
+            .map(revision => revision?.revisionStartedAt)
+            .filter(Boolean)
+            .sort()[0] || null,
+        revisionCompletedAt: null,
+        createdById: sorted.find(revision => revision?.createdById)?.createdById || currentUser?.id || null
+    };
+}
+
+function getOrderProjectRevisionActivitiesSorted(revisionId, activitiesByRevisionId = {}) {
+    const normalizedRevisionId = Number(revisionId);
+    if (!normalizedRevisionId) return [];
+
+    return (activitiesByRevisionId[normalizedRevisionId] || []).slice().sort((left, right) => {
+        const orderDiff = Number(left?.sortOrder || 0) - Number(right?.sortOrder || 0);
+        if (orderDiff !== 0) return orderDiff;
+        return Number(left?.id || 0) - Number(right?.id || 0);
+    });
+}
+
+function collectMergedOrderProjectRevisionActivities(revisions = [], activitiesByRevisionId = {}) {
+    const sortedRevisions = sortOrderProjectAggregatorRevisionsChronologically(revisions);
+    const merged = [];
+
+    sortedRevisions.forEach(revision => {
+        const revisionId = Number(revision?.id);
+        const activities = (activitiesByRevisionId[revisionId] || []).slice().sort((left, right) => {
+            const orderDiff = Number(left?.sortOrder || 0) - Number(right?.sortOrder || 0);
+            if (orderDiff !== 0) return orderDiff;
+            return Number(left?.id || 0) - Number(right?.id || 0);
+        });
+        merged.push(...activities);
+    });
+
+    return merged;
+}
+
+/**
+ * Migra revisões dos ambientes para o agrupador:
+ * - Fechadas: uma revisão no agrupador por revisão de origem (datas preservadas).
+ * - Abertas: uma revisão unificada por tipo, com todas as atividades.
+ */
+async function migrateMergedOrderProjectRevisionsToAggregator(aggregatorId, childProjectIds = []) {
+    const normalizedAggregatorId = Number(aggregatorId);
+    const projectIds = [...new Set((childProjectIds || []).map(id => Number(id)).filter(Boolean))];
+    if (!normalizedAggregatorId || !projectIds.length) {
+        return { mergedRevisionIds: [], deletedRevisionIds: [], movedActivityCount: 0 };
+    }
+
+    if (typeof fetchRevisionsByOrderProjectIds !== 'function') {
+        return { mergedRevisionIds: [], deletedRevisionIds: [], movedActivityCount: 0 };
+    }
+
+    const revisionTypes = getOrderProjectAggregatorRevisionTypes();
+    const childRevisions = await fetchRevisionsByOrderProjectIds(projectIds, revisionTypes);
+    if (!childRevisions.length) {
+        return { mergedRevisionIds: [], deletedRevisionIds: [], movedActivityCount: 0 };
+    }
+
+    const openStatus = getOrderProjectAggregatorRevisionOpenStatus();
+    const closedStatus = getOrderProjectAggregatorRevisionClosedStatus();
+    const openRevisionsByType = new Map();
+    const closedRevisions = [];
+
+    (childRevisions || []).forEach(revision => {
+        const revisionType = String(revision?.revisionType || '').trim();
+        if (!revisionType) return;
+
+        if (normalizeOrderProjectAggregatorRevisionStatus(revision?.status) === openStatus) {
+            if (!openRevisionsByType.has(revisionType)) {
+                openRevisionsByType.set(revisionType, []);
+            }
+            openRevisionsByType.get(revisionType).push(revision);
+            return;
+        }
+
+        closedRevisions.push(revision);
+    });
+
+    const allChildRevisionIds = childRevisions.map(revision => Number(revision.id)).filter(Boolean);
+    const activities = typeof fetchRevisionActivitiesByRevisionIds === 'function'
+        ? await fetchRevisionActivitiesByRevisionIds(allChildRevisionIds)
+        : [];
+
+    const activitiesByRevisionId = {};
+    (activities || []).forEach(activity => {
+        const revisionId = Number(activity?.revisionId);
+        if (!revisionId) return;
+        if (!activitiesByRevisionId[revisionId]) activitiesByRevisionId[revisionId] = [];
+        activitiesByRevisionId[revisionId].push(activity);
+    });
+
+    const mergedRevisionIds = [];
+    const deletedRevisionIds = [...allChildRevisionIds];
+    let movedActivityCount = 0;
+    const now = new Date().toISOString();
+    const activityRollbackRows = [];
+
+    const rollbackMergedOrderProjectRevisions = async () => {
+        for (const row of activityRollbackRows.slice().reverse()) {
+            if (typeof updateRevisionActivity !== 'function') continue;
+            await updateRevisionActivity(row.id, {
+                revisionId: row.revisionId,
+                sortOrder: row.sortOrder,
+                updatedAt: now
+            });
+        }
+
+        if (mergedRevisionIds.length) {
+            await supabaseClient
+                .from('Revision')
+                .delete()
+                .in('id', mergedRevisionIds);
+        }
+    };
+
+    const moveActivityToRevision = async (activity, targetRevisionId, sortOrder) => {
+        const activityId = Number(activity?.id);
+        const targetId = Number(targetRevisionId);
+        if (!activityId || !targetId) return;
+
+        if (typeof updateRevisionActivity !== 'function') {
+            throw new Error('Não foi possível mover atividades de revisão para o agrupador.');
+        }
+
+        activityRollbackRows.push({
+            id: activityId,
+            revisionId: Number(activity.revisionId),
+            sortOrder: Number(activity.sortOrder || 0)
+        });
+
+        const { error: activityError } = await updateRevisionActivity(activityId, {
+            revisionId: targetId,
+            sortOrder: Number(sortOrder),
+            updatedAt: activity?.updatedAt || now
+        });
+
+        if (activityError) {
+            throw new Error(activityError.message || 'Erro ao mover atividade de revisão para o agrupador.');
+        }
+
+        movedActivityCount += 1;
+    };
+
+    try {
+        const sortedClosedRevisions = sortOrderProjectAggregatorRevisionsChronologically(closedRevisions);
+        for (const sourceRevision of sortedClosedRevisions) {
+            const revisionType = String(sourceRevision?.revisionType || '').trim();
+            const sourceRevisionId = Number(sourceRevision?.id);
+            if (!revisionType || !sourceRevisionId) continue;
+
+            const { data: createdRevision, error: createError } = await supabaseClient
+                .from('Revision')
+                .insert([{
+                    orderProjectId: normalizedAggregatorId,
+                    revisionType,
+                    status: closedStatus,
+                    revisionStartedAt: sourceRevision.revisionStartedAt || null,
+                    revisionCompletedAt: sourceRevision.revisionCompletedAt || null,
+                    createdAt: sourceRevision.createdAt || now,
+                    updatedAt: sourceRevision.updatedAt || sourceRevision.createdAt || now,
+                    createdById: sourceRevision.createdById || currentUser?.id || null,
+                    updatedById: sourceRevision.updatedById || sourceRevision.createdById || currentUser?.id || null
+                }])
+                .select('id')
+                .single();
+
+            if (createError) {
+                throw new Error(createError.message || 'Erro ao migrar revisão fechada para o agrupador.');
+            }
+
+            const targetRevisionId = Number(createdRevision?.id);
+            if (!targetRevisionId) {
+                throw new Error('Não foi possível migrar revisão fechada para o agrupador.');
+            }
+
+            mergedRevisionIds.push(targetRevisionId);
+
+            const sourceActivities = getOrderProjectRevisionActivitiesSorted(sourceRevisionId, activitiesByRevisionId);
+            for (const activity of sourceActivities) {
+                await moveActivityToRevision(activity, targetRevisionId, activity.sortOrder);
+            }
+        }
+
+        for (const [revisionType, openRevisionsOfType] of openRevisionsByType.entries()) {
+            const mergedActivities = collectMergedOrderProjectRevisionActivities(openRevisionsOfType, activitiesByRevisionId);
+            const meta = buildMergedOpenOrderProjectRevisionMeta(openRevisionsOfType);
+
+            if (typeof createRevisionRecord !== 'function' || !meta) {
+                throw new Error('Não foi possível consolidar revisões abertas dos ambientes.');
+            }
+
+            const { data: createdRevision, error: createError } = await createRevisionRecord({
+                orderProjectId: normalizedAggregatorId,
+                revisionType,
+                status: meta.status
+            });
+
+            if (createError) {
+                if (typeof isRevisionOneOpenPerSubjectConstraintError === 'function'
+                    && isRevisionOneOpenPerSubjectConstraintError(createError)) {
+                    throw new Error('Já existe revisão aberta no agrupador para o mesmo tipo. Conclua ou cancele antes de agrupar.');
+                }
+                throw new Error(createError.message || 'Erro ao criar revisão aberta consolidada no agrupador.');
+            }
+
+            const mergedRevisionId = Number(createdRevision?.id);
+            if (!mergedRevisionId) {
+                throw new Error('Não foi possível criar revisão aberta consolidada no agrupador.');
+            }
+
+            mergedRevisionIds.push(mergedRevisionId);
+
+            const metaPayload = {
+                revisionStartedAt: meta.revisionStartedAt,
+                revisionCompletedAt: null,
+                createdAt: sortOrderProjectAggregatorRevisionsChronologically(openRevisionsOfType)[0]?.createdAt || now,
+                updatedAt: openRevisionsOfType
+                    .map(revision => revision?.updatedAt)
+                    .filter(Boolean)
+                    .sort()
+                    .pop() || now
+            };
+            if (meta.createdById) {
+                metaPayload.createdById = meta.createdById;
+            }
+            if (currentUser?.id) {
+                metaPayload.updatedById = currentUser.id;
+            }
+
+            const { error: metaError } = await supabaseClient
+                .from('Revision')
+                .update(metaPayload)
+                .eq('id', mergedRevisionId);
+
+            if (metaError) {
+                throw new Error(metaError.message || 'Erro ao atualizar revisão aberta consolidada.');
+            }
+
+            for (let index = 0; index < mergedActivities.length; index += 1) {
+                await moveActivityToRevision(mergedActivities[index], mergedRevisionId, index);
+            }
+        }
+
+        if (deletedRevisionIds.length) {
+            const { error: deleteError } = await supabaseClient
+                .from('Revision')
+                .delete()
+                .in('id', deletedRevisionIds);
+
+            if (deleteError) {
+                throw new Error(deleteError.message || 'Erro ao remover revisões antigas dos ambientes.');
+            }
+        }
+    } catch (error) {
+        await rollbackMergedOrderProjectRevisions();
+        throw error;
+    }
+
+    return { mergedRevisionIds, deletedRevisionIds, movedActivityCount };
+}
+
 /**
  * Grava no agrupador o merge das características dos filhos (e projetos de terceiros vinculados, se aplicável).
  * @returns {Promise<number[]>} ids de características aplicados

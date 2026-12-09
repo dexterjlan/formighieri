@@ -111,7 +111,8 @@ function revealAuthenticatedShell() {
 async function restoreGestaoView(state) {
     const legacyGestaoNav = {
         gantt: 'project-scheduling',
-        'programacao-projetos': 'project-scheduling'
+        'programacao-projetos': 'project-scheduling',
+        'cancel-detailing': 'alterar-status-detalhamento'
     };
     const gestaoNav = legacyGestaoNav[state.gestaoNav] || state.gestaoNav || 'pedido';
 
@@ -145,6 +146,12 @@ async function restoreGestaoView(state) {
         },
         'alterar-status-terceiros': () => {
             if (typeof showGestaoAlterarStatusTerceirosPanel === 'function') showGestaoAlterarStatusTerceirosPanel();
+        },
+        'alterar-status-detalhamento': () => {
+            if (typeof showGestaoAlterarStatusDetalhamentoPanel === 'function') showGestaoAlterarStatusDetalhamentoPanel();
+        },
+        'alterar-status-part-request': () => {
+            if (typeof showGestaoAlterarStatusPartRequestPanel === 'function') showGestaoAlterarStatusPartRequestPanel();
         },
         'agrupar-projetos': () => {
             if (typeof showGestaoAgruparProjetosPanel === 'function') showGestaoAgruparProjetosPanel();
@@ -501,7 +508,7 @@ const INSTALLER_HIDDEN_MAIN_NAV_IDS = [
     'btn-kanban',
     'btn-programacoes',
     'btn-requisicoes',
-    'btn-expedicao',
+    'btn-fabrica',
     'btn-project-scheduling',
     'btn-programacao-montagem',
     'btn-pendencias',
@@ -511,7 +518,7 @@ const INSTALLER_HIDDEN_MAIN_NAV_IDS = [
     'btn-system-settings'
 ];
 
-const PICKER_ONLY_HIDDEN_MAIN_NAV_IDS = INSTALLER_HIDDEN_MAIN_NAV_IDS.filter(id => id !== 'btn-expedicao');
+const PICKER_ONLY_HIDDEN_MAIN_NAV_IDS = INSTALLER_HIDDEN_MAIN_NAV_IDS.filter(id => id !== 'btn-fabrica');
 
 function applyInstallerOnlyMainNav() {
     const installerOnly = typeof hasInstallerOnlyAccess === 'function' && hasInstallerOnlyAccess();
@@ -535,15 +542,16 @@ function applyPickerOnlyExpeditionMainNav() {
     PICKER_ONLY_HIDDEN_MAIN_NAV_IDS.forEach(id => {
         document.getElementById(id)?.classList.add('hidden');
     });
-    const expedicaoNav = document.getElementById('btn-expedicao');
-    expedicaoNav?.classList.remove('hidden');
-    if (expedicaoNav?.tagName === 'DETAILS') {
-        expedicaoNav.open = true;
+    const fabricaNav = document.getElementById('btn-fabrica');
+    fabricaNav?.classList.remove('hidden');
+    if (fabricaNav?.tagName === 'DETAILS') {
+        fabricaNav.open = true;
     }
     document.getElementById('btn-view3d')?.classList.add('hidden');
     document.getElementById('btn-logout')?.classList.remove('hidden');
     if (typeof renderExpedicaoSidebar === 'function') renderExpedicaoSidebar();
     if (typeof updateExpedicaoNav === 'function') updateExpedicaoNav();
+    if (typeof updateFabricaNav === 'function') updateFabricaNav();
     return true;
 }
 
@@ -569,7 +577,10 @@ function updateAdminNav() {
     document.getElementById("btn-kanban")?.classList.toggle("hidden", typeof canViewKanban === 'function' ? !canViewKanban() : true);
     document.getElementById("btn-programacoes")?.classList.toggle("hidden", typeof canAccessProgramacoes === 'function' ? !canAccessProgramacoes() : true);
     document.getElementById("btn-requisicoes")?.classList.toggle("hidden", typeof canAccessRequisicoes === 'function' ? !canAccessRequisicoes() : true);
-    document.getElementById("btn-expedicao")?.classList.toggle("hidden", typeof canAccessExpedicao === 'function' ? !canAccessExpedicao() : true);
+    document.getElementById("btn-fabrica")?.classList.toggle(
+        "hidden",
+        typeof canSeeFabricaMenu === 'function' ? !canSeeFabricaMenu() : true
+    );
     document.getElementById("btn-project-scheduling")?.classList.add("hidden");
     document.getElementById("btn-programacao-montagem")?.classList.toggle("hidden", !canViewProgramacaoMontagem());
     if (typeof updateGestaoCadastrosNavVisibility === 'function') updateGestaoCadastrosNavVisibility();
@@ -579,6 +590,7 @@ function updateAdminNav() {
     if (typeof updateProgramacoesNav === 'function') updateProgramacoesNav();
     if (typeof updateRequisicoesNav === 'function') updateRequisicoesNav();
     if (typeof updateExpedicaoNav === 'function') updateExpedicaoNav();
+    if (typeof updateFabricaNav === 'function') updateFabricaNav();
     if (typeof updateOrderDetailTabsVisibility === 'function') updateOrderDetailTabsVisibility();
     if (typeof updateCalendarGoogleSyncControls === 'function') updateCalendarGoogleSyncControls();
     if (typeof refreshMobileMenuIfOpen === 'function') refreshMobileMenuIfOpen();
@@ -595,6 +607,7 @@ const APP_MOBILE_TOPBAR_TITLES = {
     programacoes: 'Programações',
     requisicoes: 'Requisições',
     expedicao: 'Expedição',
+    fabrica: 'Fábrica',
     'project-scheduling': 'Programações',
     'programacao-montagem': 'Programação montagem',
     gestao: 'Gestão',
@@ -616,7 +629,7 @@ function updateMainNavActive(activeView) {
         kanban: document.getElementById('btn-kanban'),
         programacoes: document.getElementById('btn-programacoes'),
         requisicoes: document.getElementById('btn-requisicoes'),
-        expedicao: document.getElementById('btn-expedicao'),
+        fabrica: document.getElementById('btn-fabrica'),
         'project-scheduling': document.getElementById('btn-project-scheduling'),
         'programacao-montagem': document.getElementById('btn-programacao-montagem'),
         gestao: document.getElementById('btn-gestao'),
@@ -635,7 +648,7 @@ function updateMainNavActive(activeView) {
         const active = key === activeView;
         const groupActive = active || (key === 'programacoes' && (
             activeView === 'programacao-montagem' || activeView === 'programacao-producao'
-        ));
+        )) || (key === 'fabrica' && (activeView === 'fabrica' || activeView === 'expedicao'));
         item.classList.toggle('is-active', isGroup ? groupActive : active);
         if (isGroup) {
             const openSubnav = groupActive
@@ -677,8 +690,8 @@ function clearInactiveSubnavSelection(activeView) {
     if (activeView !== 'settings') {
         document.querySelectorAll('#settings-sidebar-nav .is-active').forEach(el => el.classList.remove('is-active'));
     }
-    if (activeView !== 'expedicao') {
-        document.querySelectorAll('#expedicao-sidebar-nav .is-active').forEach(el => el.classList.remove('is-active'));
+    if (activeView !== 'fabrica' && activeView !== 'expedicao') {
+        document.querySelectorAll('#fabrica-sidebar-nav .is-active').forEach(el => el.classList.remove('is-active'));
     }
 }
 
@@ -708,6 +721,7 @@ function hideSubViews() {
     document.getElementById("programacoes-view")?.classList.add("hidden");
     document.getElementById("requisicoes-view")?.classList.add("hidden");
     document.getElementById("expedicao-view")?.classList.add("hidden");
+    document.getElementById("fabrica-view")?.classList.add("hidden");
     document.getElementById("pendencias-view").classList.add("hidden");
     document.getElementById("pesquisas-view")?.classList.add("hidden");
     document.getElementById("view3d-view")?.classList.add("hidden");

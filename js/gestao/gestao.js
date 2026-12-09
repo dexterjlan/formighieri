@@ -24,7 +24,14 @@ function setGestaoProjectFormLoading(active, message = 'Processando...', status 
     gestaoProjectFormOverlay?.setLoading(active, message, status);
 }
 
-const GESTAO_CADASTRO_NAV_KEYS = ['pedido', 'alterar-status-projeto', 'alterar-status-terceiros', 'agrupar-projetos', 'clientes', 'architects', 'addr', 'marceneiros', 'factory-roles', 'factory-employees', 'montadores', 'characteristics', 'third-party-subtypes', 'purchase-reasons', 'wps-item-types', 'order-project-appliance-types', 'woodwork-checklist-items'];
+const GESTAO_CADASTRO_NAV_KEYS = ['pedido', 'agrupar-projetos', 'clientes', 'architects', 'addr', 'marceneiros', 'factory-roles', 'factory-employees', 'montadores', 'characteristics', 'third-party-subtypes', 'purchase-reasons', 'wps-item-types', 'order-project-appliance-types', 'woodwork-checklist-items'];
+
+const GESTAO_ALTERACAO_STATUS_NAV_KEYS = [
+    'alterar-status-projeto',
+    'alterar-status-terceiros',
+    'alterar-status-detalhamento',
+    'alterar-status-part-request'
+];
 
 function setGestaoCadastroSaveOverlayLoading(active, message = 'Salvando...', status = 'loading') {
     if (typeof getAppGlobalOverlayConfig !== 'function') return;
@@ -75,6 +82,28 @@ function setGestaoCadastrosNavExpanded(expanded) {
     if (chevron) chevron.textContent = expanded ? '▼' : '▶';
 }
 
+function setGestaoAlteracaoStatusNavExpanded(expanded) {
+    const items = document.getElementById('gestao-nav-alteracao-status-items');
+    if (!items) return;
+
+    items.classList.toggle('hidden', !expanded);
+}
+
+function collapseGestaoNavBranches() {
+    setGestaoCadastrosNavExpanded(false);
+    setGestaoAlteracaoStatusNavExpanded(false);
+    if (typeof setGestaoCommercialFinanceNavExpanded === 'function') {
+        setGestaoCommercialFinanceNavExpanded(false);
+    }
+}
+
+function ensureGestaoCancelDetailingPanelInGestaoView() {
+    const panel = document.getElementById('gestao-cancel-detailing-panel');
+    const host = document.querySelector('#gestao-view-layout > .flex-1.min-w-0');
+    if (!panel || !host || panel.parentElement === host) return;
+    host.appendChild(panel);
+}
+
 function ensureGestaoViewVisible() {
     const view = document.getElementById('gestao-view');
     if (!view?.classList.contains('hidden')) return;
@@ -90,6 +119,8 @@ function setGestaoNavActive(navKey) {
         pedido: document.getElementById('gestao-nav-pedido'),
         'alterar-status-projeto': document.getElementById('gestao-nav-alterar-status-projeto'),
         'alterar-status-terceiros': document.getElementById('gestao-nav-alterar-status-terceiros'),
+        'alterar-status-detalhamento': document.getElementById('gestao-nav-alterar-status-detalhamento'),
+        'alterar-status-part-request': document.getElementById('gestao-nav-alterar-status-part-request'),
         'agrupar-projetos': document.getElementById('gestao-nav-agrupar-projetos'),
         clientes: document.getElementById('gestao-nav-clientes'),
         architects: document.getElementById('gestao-nav-architects'),
@@ -128,19 +159,17 @@ function setGestaoNavActive(navKey) {
 
     const cadastrosActive = GESTAO_CADASTRO_NAV_KEYS.includes(navKey);
     const cadastrosToggle = document.getElementById('gestao-nav-cadastros-toggle');
+    const alteracaoStatusActive = GESTAO_ALTERACAO_STATUS_NAV_KEYS.includes(navKey);
+    const alteracaoStatusToggle = document.getElementById('gestao-nav-alteracao-status-toggle');
     const commercialFinanceActive = GESTAO_COMMERCIAL_FINANCE_NAV_KEYS.includes(navKey);
     const commercialFinanceToggle = document.getElementById('gestao-nav-comercial-financeiro-toggle');
-
-    if (cadastrosActive) {
-        setGestaoCadastrosNavExpanded(true);
-    }
 
     if (cadastrosToggle) {
         cadastrosToggle.classList.remove('is-active');
     }
 
-    if (commercialFinanceActive && typeof setGestaoCommercialFinanceNavExpanded === 'function') {
-        setGestaoCommercialFinanceNavExpanded(true);
+    if (alteracaoStatusToggle) {
+        alteracaoStatusToggle.classList.remove('is-active');
     }
 
     if (commercialFinanceToggle) {
@@ -305,6 +334,7 @@ function hideAllGestaoPanels() {
     document.getElementById('gestao-project-status-panel')?.classList.add('hidden');
     document.getElementById('gestao-alterar-status-projeto-panel')?.classList.add('hidden');
     document.getElementById('gestao-alterar-status-terceiros-panel')?.classList.add('hidden');
+    document.getElementById('gestao-alterar-status-part-request-panel')?.classList.add('hidden');
     document.getElementById('gestao-agrupar-projetos-panel')?.classList.add('hidden');
     document.getElementById('gestao-create-detailing-panel')?.classList.add('hidden');
     document.getElementById('gestao-cancel-detailing-panel')?.classList.add('hidden');
@@ -1346,6 +1376,29 @@ function showGestaoAlterarStatusTerceirosPanel() {
     }
 }
 
+function showGestaoAlterarStatusDetalhamentoPanel() {
+    if (!isAdmin()) {
+        alertAppDialog('Somente administradores podem acessar Alterar Status Detalhamento.', { variant: 'warning', title: 'Aviso' });
+        return;
+    }
+    hideAllGestaoPanels();
+    ensureGestaoCancelDetailingPanelInGestaoView();
+    document.getElementById('gestao-cancel-detailing-panel')?.classList.remove('hidden');
+    setGestaoNavActive('alterar-status-detalhamento');
+    if (typeof loadGestaoCancelDetailingList === 'function') {
+        loadGestaoCancelDetailingList();
+    }
+}
+
+function showGestaoAlterarStatusPartRequestPanel() {
+    hideAllGestaoPanels();
+    document.getElementById('gestao-alterar-status-part-request-panel')?.classList.remove('hidden');
+    setGestaoNavActive('alterar-status-part-request');
+    if (typeof loadGestaoAlterarStatusPartRequestList === 'function') {
+        loadGestaoAlterarStatusPartRequestList();
+    }
+}
+
 function showGestaoAgruparProjetosPanel() {
     if (typeof canManageOrderProjectAggregator === 'function' && !canManageOrderProjectAggregator()) {
         alertAppDialog('Sem permissão para agrupar projetos.', { variant: 'warning', title: 'Aviso' });
@@ -1540,7 +1593,7 @@ function showGestao() {
     if (typeof updateMainNavActive === 'function') updateMainNavActive('gestao');
     if (typeof updateAdminNav === 'function') updateAdminNav();
     updateGestaoCadastrosNavVisibility();
-    setGestaoCadastrosNavExpanded(true);
+    collapseGestaoNavBranches();
 
     showGestaoPedidoListPanel();
     loadGestaoOrdersList();
@@ -1634,6 +1687,11 @@ function bindGestaoEvents() {
         if (!items) return;
         setGestaoCadastrosNavExpanded(items.classList.contains('hidden'));
     });
+    document.getElementById('gestao-nav-alteracao-status-toggle')?.addEventListener('click', () => {
+        const items = document.getElementById('gestao-nav-alteracao-status-items');
+        if (!items) return;
+        setGestaoAlteracaoStatusNavExpanded(items.classList.contains('hidden'));
+    });
     document.getElementById('gestao-nav-pedido')?.addEventListener('click', async () => {
         editingGestaoOrderId = null;
         showGestaoPedidoListPanel();
@@ -1646,6 +1704,14 @@ function bindGestaoEvents() {
     document.getElementById('gestao-nav-alterar-status-terceiros')?.addEventListener('click', async () => {
         editingGestaoOrderId = null;
         showGestaoAlterarStatusTerceirosPanel();
+    });
+    document.getElementById('gestao-nav-alterar-status-detalhamento')?.addEventListener('click', async () => {
+        editingGestaoOrderId = null;
+        showGestaoAlterarStatusDetalhamentoPanel();
+    });
+    document.getElementById('gestao-nav-alterar-status-part-request')?.addEventListener('click', async () => {
+        editingGestaoOrderId = null;
+        showGestaoAlterarStatusPartRequestPanel();
     });
     document.getElementById('gestao-nav-agrupar-projetos')?.addEventListener('click', async () => {
         editingGestaoOrderId = null;

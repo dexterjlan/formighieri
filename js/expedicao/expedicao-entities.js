@@ -373,8 +373,8 @@ function getExpeditionEntitySearchRowFields(row, entityType) {
     if (entityType === 'PartRequest') {
         return [
             { label: 'Peça', value: row?.pieceName },
-            { label: 'Cliente', value: row?.client?.name },
-            { label: 'Pedido', value: row?.order?.orderCode },
+            { label: 'Cliente', value: getExpeditionPurchaseClientName(row) },
+            { label: 'Pedido', value: row?.order?.orderCode || row?.orderProject?.order?.orderCode },
             { label: 'Projeto', value: getExpeditionOrderProjectLabel(row) },
             { label: 'Status', value: getExpeditionOrderProjectStatusName(row?.orderProject) }
         ];
@@ -382,6 +382,7 @@ function getExpeditionEntitySearchRowFields(row, entityType) {
     if (entityType === 'Purchase') {
         return [
             { label: 'ID', value: row?.id },
+            { label: 'Tipo', value: getExpeditionPurchaseTypeDisplayLabel(row) },
             { label: 'Cliente', value: getExpeditionPurchaseClientName(row) },
             { label: 'Pedido', value: row?.order?.orderCode || row?.orderProject?.order?.orderCode },
             { label: 'Projeto', value: getExpeditionOrderProjectLabel(row) },
@@ -426,14 +427,20 @@ function getExpeditionEntitySearchColumnLabels(entityType) {
     return getExpeditionEntitySearchRowFields({ id: 0 }, entityType).map(field => field.label);
 }
 
+function getExpeditionEntityPickLayoutClass(entityType) {
+    return entityType === 'Purchase' ? ' expedition-entity-pick--purchase' : '';
+}
+
 function renderExpeditionEntitySearchFieldValueHtml(field) {
     const text = expeditionEntityFieldValue(field.value);
     if (field.label === 'Tipo' && text !== '—') {
+        const isShortKind = text === 'Peça' || text === 'Compra';
         const kindClass = text === 'Peça'
             ? 'bg-violet-100 text-violet-800'
             : 'bg-emerald-100 text-emerald-800';
-        return `<span class="expedition-entity-pick__value expedition-entity-pick__value--kind">
-            <span class="inline-flex text-[10px] px-1.5 py-0.5 rounded-full font-bold uppercase whitespace-nowrap ${kindClass}">${escapeHtml(text)}</span>
+        const shapeClass = isShortKind ? 'rounded-full whitespace-nowrap' : 'rounded-md whitespace-normal leading-snug';
+        return `<span class="expedition-entity-pick__value expedition-entity-pick__value--kind${isShortKind ? '' : ' expedition-entity-pick__value--tipo-long'}">
+            <span class="expedition-entity-pick__tipo-badge text-[10px] px-1.5 py-0.5 font-bold uppercase ${shapeClass} ${kindClass}">${escapeHtml(text)}</span>
         </span>`;
     }
     if (field.label === 'Status' && text !== '—') {
@@ -452,8 +459,9 @@ function renderExpeditionEntitySearchFieldValueHtml(field) {
 function renderExpeditionEntitySearchHeaderHtml(entityType) {
     const labels = getExpeditionEntitySearchColumnLabels(entityType);
     const colCount = Math.max(labels.length, 1);
+    const layoutClass = getExpeditionEntityPickLayoutClass(entityType);
     return `
-        <div class="expedition-entity-pick expedition-entity-pick--header" style="--expedition-entity-pick-cols: ${colCount}">
+        <div class="expedition-entity-pick expedition-entity-pick--header${layoutClass}" style="--expedition-entity-pick-cols: ${colCount}">
             ${labels.map(label => `
                 <span class="expedition-entity-pick__label">${escapeHtml(label)}</span>
             `).join('')}
@@ -464,8 +472,9 @@ function renderExpeditionEntitySearchHeaderHtml(entityType) {
 function renderExpeditionEntitySearchRowHtml(row, entityType) {
     const fields = getExpeditionEntitySearchRowFields(row, entityType);
     const colCount = Math.max(fields.length, 1);
+    const layoutClass = getExpeditionEntityPickLayoutClass(entityType);
     return `
-        <div class="expedition-entity-pick expedition-entity-pick--values" style="--expedition-entity-pick-cols: ${colCount}">
+        <div class="expedition-entity-pick expedition-entity-pick--values${layoutClass}" style="--expedition-entity-pick-cols: ${colCount}">
             ${fields.map(field => renderExpeditionEntitySearchFieldValueHtml(field)).join('')}
         </div>
     `;
@@ -488,9 +497,17 @@ function isExpeditionOriginLinkedPurchaseRow(row) {
         || Number(row?.externalAssemblyInspectionId) > 0;
 }
 
+function isExpeditionImplantacaoPurchaseRow(row) {
+    if (!row) return false;
+    if (String(row.purchaseType || '').trim() === 'Implantação') return true;
+    if (typeof isCompraImplantacaoMotivo === 'function' && isCompraImplantacaoMotivo(row)) return true;
+    return String(row.requestOrigin || '').trim() === 'implementation';
+}
+
 function isExpeditionPurchaseSearchExcluded(row) {
     if (!row) return true;
     if (isExpeditionOriginLinkedPurchaseRow(row)) return true;
+    if (isExpeditionImplantacaoPurchaseRow(row)) return true;
     return isExpeditionPurchaseSystemRow(row);
 }
 
@@ -585,6 +602,7 @@ async function resolveExpeditionAssistenciaPartReasonId() {
 function isExpeditionPurchaseResolveBlocked(row) {
     if (!row) return true;
     if (isExpeditionOriginLinkedPurchaseRow(row)) return false;
+    if (isExpeditionImplantacaoPurchaseRow(row)) return true;
     return isExpeditionPurchaseSystemRow(row);
 }
 
@@ -660,10 +678,35 @@ const EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED =
 const EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED_NO_STATUS =
     'orderProject:OrderProject(id, name, projectCode, orderId, statusId, order:salesOrders(id, orderCode, addrId, clientId, client:Client(name)))';
 
+const EXPEDITION_PURCHASE_SUBTYPE_EMBED = 'thirdPartySubtype:ThirdPartySubtype(name)';
+
+const EXPEDITION_PURCHASE_SEARCH_TYPE_FILTERS = [
+    { value: '', label: 'Todos os tipos' },
+    { value: 'Material', label: 'Lista de Material' },
+    { value: 'Ferragem', label: 'Lista de Ferragem' },
+    { value: 'Tinta', label: 'Lista de Tinta' },
+    { value: 'Terceiro', label: 'Terceiro' }
+];
+
+const EXPEDITION_PART_REQUEST_ORDER_EMBED =
+    'order:salesOrders(orderCode, addrId, clientId, client:Client(name))';
+
+const EXPEDITION_PART_REQUEST_ORDER_EMBED_WITH_ID =
+    'order:salesOrders(id, orderCode, addrId, clientId, client:Client(name))';
+
+const EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED =
+    `orderProject:OrderProject(name, projectCode, statusId, projectStatus:OrderProjectStatus(id, name), order:salesOrders(id, orderCode, addrId, clientId, client:Client(name)))`;
+
+const EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS =
+    'orderProject:OrderProject(name, projectCode, statusId, order:salesOrders(id, orderCode, addrId, clientId, client:Client(name)))';
+
+const EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_MIN =
+    'orderProject:OrderProject(name, projectCode, order:salesOrders(id, orderCode, addrId, clientId, client:Client(name)))';
+
 const EXPEDITION_PURCHASE_SELECTS = [
-    `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, requestObservation, purchaseType, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED}, purchaseReason:PurchaseReason(name, isSystem)`,
-    `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, requestObservation, purchaseType, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED}, purchaseReason:PurchaseReason(name)`,
-    `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, note, purchaseType, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED}, purchaseReason:PurchaseReason(name)`,
+    `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, requestObservation, purchaseType, ${EXPEDITION_PURCHASE_SUBTYPE_EMBED}, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED}, purchaseReason:PurchaseReason(name, isSystem)`,
+    `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, requestObservation, purchaseType, ${EXPEDITION_PURCHASE_SUBTYPE_EMBED}, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED}, purchaseReason:PurchaseReason(name)`,
+    `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, note, purchaseType, ${EXPEDITION_PURCHASE_SUBTYPE_EMBED}, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED}, purchaseReason:PurchaseReason(name)`,
     `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, requestObservation, purchaseType, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED_NO_STATUS}, purchaseReason:PurchaseReason(name, isSystem)`,
     `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, requestObservation, purchaseType, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED_NO_STATUS}, purchaseReason:PurchaseReason(name)`,
     `id, trackingCode, status, orderProjectId, assistanceRequestId, externalAssemblyInspectionId, purchaseReasonId, note, purchaseType, ${EXPEDITION_PURCHASE_ORDER_PROJECT_EMBED_NO_STATUS}, purchaseReason:PurchaseReason(name)`
@@ -684,6 +727,27 @@ function getExpeditionPurchaseClientName(row) {
             || row?.client?.name
             || ''
     ).trim();
+}
+
+function mergeExpeditionSalesOrderEmbeds(primary, fallback) {
+    if (!primary && !fallback) return null;
+    if (!primary) return fallback;
+    if (!fallback) return primary;
+    const client = primary.client?.name
+        ? primary.client
+        : (fallback.client || primary.client);
+    return {
+        ...fallback,
+        ...primary,
+        client: client || primary.client || fallback.client
+    };
+}
+
+function normalizeExpeditionPartRequestRow(row) {
+    if (!row) return row;
+    const order = mergeExpeditionSalesOrderEmbeds(row.order, row.orderProject?.order);
+    if (!order) return row;
+    return { ...row, order };
 }
 
 function getExpeditionPurchaseClientId(row) {
@@ -758,6 +822,12 @@ function formatExpeditionRouteStopItemPresentation(item, contextRow = null) {
         detailParts.push(row.name || itemMeta.fuelStationName || itemMeta.stationName
             || String(item?.label || '').trim()
             || `Posto #${item?.entityId || '—'}`);
+    } else if (entityType === 'Purchase') {
+        appendExpeditionStopItemClientOrder(detailParts, row);
+        const tipo = getExpeditionPurchaseTypeDisplayLabel(row);
+        if (tipo && tipo !== '—') detailParts.push(tipo);
+        const reqId = Number(item?.entityId || row.id);
+        if (reqId) detailParts.push(`Requisição ${reqId}`);
     } else {
         const label = String(item?.label || '').trim();
         if (label && !/^\d+$/.test(label) && label !== String(item?.entityId)) {
@@ -789,7 +859,42 @@ function formatExpeditionRouteStopItemPresentation(item, contextRow = null) {
 }
 
 function isExpeditionPurchaseEmbedRetryError(message = '') {
-    return /isSystem|relationship|embed|schema cache|requestObservation|description|projectStatus|OrderProjectStatus/i.test(message);
+    return /isSystem|relationship|embed|schema cache|requestObservation|description|projectStatus|OrderProjectStatus|thirdPartySubtype|ThirdPartySubtype/i.test(message);
+}
+
+function expeditionPurchaseRowMatchesTypeFilter(row, purchaseTypeFilter) {
+    const filter = String(purchaseTypeFilter || '').trim();
+    if (!filter) return true;
+    const raw = String(row?.purchaseType || '').trim();
+    if (filter === 'Material') {
+        return raw === 'Material' || raw === 'Lista de Material';
+    }
+    return raw === filter;
+}
+
+function applyExpeditionPurchaseTypeFilter(query, purchaseTypeFilter) {
+    const filter = String(purchaseTypeFilter || '').trim();
+    if (!filter || !query) return query;
+    if (filter === 'Material') {
+        return query.in('purchaseType', ['Material', 'Lista de Material']);
+    }
+    return query.eq('purchaseType', filter);
+}
+
+function expeditionPurchaseSearchTextHaystack(row) {
+    return [
+        row?.order?.client?.name,
+        row?.order?.orderCode,
+        row?.orderProject?.order?.orderCode,
+        row?.expeditionProjectLabel,
+        getExpeditionOrderProjectLabel(row),
+        row?.requestObservation,
+        row?.note,
+        row?.purchaseType,
+        getExpeditionPurchaseTypeDisplayLabel(row),
+        row?.purchaseStatus,
+        row?.status
+    ].join(' ').toLowerCase();
 }
 
 async function fetchExpeditionPurchaseRowById(id) {
@@ -818,7 +923,8 @@ function applyExpeditionPurchaseSearchFilter(query, q) {
     return query.or(`requestObservation.ilike.${pattern},note.ilike.${pattern},purchaseType.ilike.${pattern}`);
 }
 
-async function searchExpeditionPurchaseEntities(q, max) {
+async function searchExpeditionPurchaseEntities(q, max, options = {}) {
+    const purchaseTypeFilter = String(options.purchaseTypeFilter || '').trim();
     let data = [];
     let lastError = null;
     for (const select of EXPEDITION_PURCHASE_SELECTS) {
@@ -827,6 +933,7 @@ async function searchExpeditionPurchaseEntities(q, max) {
             .select(select)
             .order('id', { ascending: false })
             .limit(max * 2);
+        req = applyExpeditionPurchaseTypeFilter(req, purchaseTypeFilter);
         req = applyExpeditionPurchaseSearchFilter(req, q);
         const result = await req;
         if (!result.error) {
@@ -839,9 +946,15 @@ async function searchExpeditionPurchaseEntities(q, max) {
         }
     }
     if (lastError && !data.length) throw lastError;
-    const rows = data
+    let rows = data
         .filter(row => !isExpeditionPurchaseSearchExcluded(row))
-        .slice(0, max);
+        .filter(row => expeditionPurchaseRowMatchesTypeFilter(row, purchaseTypeFilter));
+    const queryText = String(q || '').trim();
+    if (queryText && !/^\d+$/.test(queryText)) {
+        const needle = queryText.toLowerCase();
+        rows = rows.filter(row => expeditionPurchaseSearchTextHaystack(row).includes(needle));
+    }
+    rows = rows.slice(0, max);
     return enrichExpeditionEntityRowsWithOrderProjectStatus(rows);
 }
 
@@ -854,18 +967,7 @@ function expeditionVistoriaPurchaseRowMatchesQuery(row, queryText) {
             || num === Number(row?.purchaseId)
             || num === Number(row?.externalAssemblyInspectionId);
     }
-    const haystack = [
-        row?.order?.client?.name,
-        row?.order?.orderCode,
-        row?.expeditionProjectLabel,
-        getExpeditionOrderProjectLabel(row),
-        row?.requestObservation,
-        row?.note,
-        row?.purchaseType,
-        row?.purchaseStatus,
-        row?.status
-    ].join(' ').toLowerCase();
-    return haystack.includes(q.toLowerCase());
+    return expeditionPurchaseSearchTextHaystack(row).includes(q.toLowerCase());
 }
 
 async function enrichExpeditionVistoriaPurchaseRows(purchases = []) {
@@ -942,11 +1044,12 @@ async function enrichExpeditionVistoriaPartRequestRows(partRequests = [], vistor
             const partRequestId = Number(row.id);
             const inspectionId = Number(row.externalAssemblyInspectionId);
             const inspection = inspectionId > 0 ? inspectionById.get(inspectionId) : null;
+            const order = mergeExpeditionSalesOrderEmbeds(row.order, inspection?.order);
             return {
                 ...row,
                 id: partRequestId,
                 partRequestId,
-                order: row.order || inspection?.order,
+                order,
                 orderProject: row.orderProject || inspection?.orderProject,
                 expeditionProjectLabel: row.expeditionProjectLabel
                     || inspection?.expeditionProjectLabel
@@ -956,7 +1059,8 @@ async function enrichExpeditionVistoriaPartRequestRows(partRequests = [], vistor
                 expeditionPickEntityType: 'PartRequest',
                 expeditionPickEntityId: partRequestId
             };
-        });
+        })
+        .map(normalizeExpeditionPartRequestRow);
 }
 
 function expeditionVistoriaPartRequestRowMatchesQuery(row, queryText) {
@@ -971,7 +1075,7 @@ function expeditionVistoriaPartRequestRowMatchesQuery(row, queryText) {
     const haystack = [
         row?.pieceName,
         row?.order?.orderCode,
-        row?.client?.name,
+        getExpeditionPurchaseClientName(row),
         row?.expeditionProjectLabel,
         getExpeditionOrderProjectLabel(row),
         row?.status
@@ -991,9 +1095,9 @@ function mergeExpeditionPartRequestRowsById(primary = [], secondary = []) {
 
 async function fetchExpeditionVistoriaPartRequestCandidates(q, fetchLimit, vistoriaReasonId) {
     const partRequestSelects = [
-        'id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId, projectStatus:OrderProjectStatus(id, name))',
-        'id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId)',
-        'id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, orderProjectId, client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId)'
+        `id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED}`,
+        `id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS}`,
+        `id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, orderProjectId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS}`
     ];
 
     const applyVistoriaOriginFilter = (req, select) => {
@@ -1065,7 +1169,7 @@ async function fetchExpeditionVistoriaPartRequestCandidates(q, fetchLimit, visto
     let req = applyExpeditionPartRequestRouteStatusFilter(
         supabaseClient
             .from('PartRequest')
-            .select('id, pieceName, status, trackingCode, externalAssemblyInspectionId, orderProjectId, client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode)')
+            .select(`id, pieceName, status, trackingCode, externalAssemblyInspectionId, orderProjectId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_MIN}`)
             .not('externalAssemblyInspectionId', 'is', null)
             .order('id', { ascending: false })
             .limit(fetchLimit)
@@ -1165,6 +1269,10 @@ async function enrichExpeditionAssistenciaPartRequestRows(partRequests = [], ass
             const assistance = assistanceId > 0 ? assistanceById.get(assistanceId) : null;
             if (!assistance) return null;
             if (!assistance.address?.id && !assistance.addrId) return null;
+            const order = mergeExpeditionSalesOrderEmbeds(row.order, assistance.order);
+            const client = row.client?.name
+                ? row.client
+                : (assistance.client || order?.client || assistance.order?.client);
             return {
                 ...row,
                 ...assistance,
@@ -1172,14 +1280,16 @@ async function enrichExpeditionAssistenciaPartRequestRows(partRequests = [], ass
                 assistanceRequestId: assistanceId,
                 id: assistanceId,
                 partRequestId,
-                order: row.order || assistance.order,
+                client,
+                order,
                 orderProject: row.orderProject,
                 expeditionProjectLabel: getExpeditionOrderProjectLabel(row),
                 expeditionPickEntityType: 'PartRequest',
                 expeditionPickEntityId: partRequestId
             };
         })
-        .filter(Boolean);
+        .filter(Boolean)
+        .map(normalizeExpeditionPartRequestRow);
 }
 
 function expeditionAssistenciaPartRequestRowMatchesQuery(row, queryText) {
@@ -1193,7 +1303,7 @@ function expeditionAssistenciaPartRequestRowMatchesQuery(row, queryText) {
     const haystack = [
         row?.pieceName,
         row?.order?.orderCode,
-        row?.client?.name,
+        getExpeditionPurchaseClientName(row),
         row?.description,
         getExpeditionOrderProjectLabel(row),
         row?.status
@@ -1203,9 +1313,9 @@ function expeditionAssistenciaPartRequestRowMatchesQuery(row, queryText) {
 
 async function fetchExpeditionAssistenciaPartRequestCandidates(fetchLimit, assistenciaReasonId) {
     const partRequestSelects = [
-        'id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId, projectStatus:OrderProjectStatus(id, name))',
-        'id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId)',
-        'id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, orderProjectId, client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId)'
+        `id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED}`,
+        `id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, assistanceRequestId, orderProjectId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS}`,
+        `id, pieceName, status, trackingCode, externalAssemblyInspectionId, partRequestReasonId, orderProjectId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS}`
     ];
 
     const applyAssistenciaOriginFilter = (req, select) => {
@@ -1242,7 +1352,7 @@ async function fetchExpeditionAssistenciaPartRequestCandidates(fetchLimit, assis
     const fallback = await applyExpeditionPartRequestRouteStatusFilter(
         supabaseClient
             .from('PartRequest')
-            .select('id, pieceName, status, trackingCode, assistanceRequestId, orderProjectId, client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode)')
+            .select(`id, pieceName, status, trackingCode, assistanceRequestId, orderProjectId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_MIN}`)
             .not('assistanceRequestId', 'is', null)
             .order('id', { ascending: false })
             .limit(fetchLimit)
@@ -1810,8 +1920,8 @@ async function resolveExpeditionEntityContext(entityType, entityId) {
 
     if (entityType === 'PartRequest') {
         const partRequestSelects = [
-            'id, pieceName, status, trackingCode, externalAssemblyInspectionId, clientId, orderId, orderProjectId, client:Client(name), order:salesOrders(id, orderCode, addrId), orderProject:OrderProject(name, projectCode)',
-            'id, pieceName, status, trackingCode, clientId, orderId, orderProjectId, client:Client(name), order:salesOrders(id, orderCode, addrId), orderProject:OrderProject(name, projectCode)'
+            `id, pieceName, status, trackingCode, externalAssemblyInspectionId, clientId, orderId, orderProjectId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED_WITH_ID}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_MIN}`,
+            `id, pieceName, status, trackingCode, clientId, orderId, orderProjectId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED_WITH_ID}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_MIN}`
         ];
         let row = null;
         let lastError = null;
@@ -1851,7 +1961,8 @@ async function resolveExpeditionEntityContext(entityType, entityId) {
         }
         if (!addr) return { ok: false, message: 'Requisição de peça sem endereço associado.' };
 
-        const label = formatExpeditionEntitySearchRowLabel(row, 'PartRequest');
+        const displayRow = normalizeExpeditionPartRequestRow(row);
+        const label = formatExpeditionEntitySearchRowLabel(displayRow, 'PartRequest');
 
         return {
             ok: true,
@@ -1859,7 +1970,7 @@ async function resolveExpeditionEntityContext(entityType, entityId) {
             entityId: key,
             label,
             addr: buildAddrSnapshotFromRecord(addr),
-            meta: row
+            meta: displayRow
         };
     }
 
@@ -2024,9 +2135,9 @@ async function searchExpeditionEntities(entityType, queryText, limit = 25, optio
 
     if (entityType === 'PartRequest') {
         const partRequestSelects = [
-            'id, pieceName, status, trackingCode, orderProjectId, externalAssemblyInspectionId, assistanceRequestId, partRequestReasonId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId, projectStatus:OrderProjectStatus(id, name))',
-            'id, pieceName, status, trackingCode, orderProjectId, externalAssemblyInspectionId, assistanceRequestId, partRequestReasonId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId)',
-            'id, pieceName, status, trackingCode, orderProjectId, externalAssemblyInspectionId, partRequestReasonId, client:Client(name), order:salesOrders(orderCode, addrId), orderProject:OrderProject(name, projectCode, statusId)'
+            `id, pieceName, status, trackingCode, orderProjectId, externalAssemblyInspectionId, assistanceRequestId, partRequestReasonId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED}`,
+            `id, pieceName, status, trackingCode, orderProjectId, externalAssemblyInspectionId, assistanceRequestId, partRequestReasonId, partRequestReason:PurchaseReason(name, isSystem), client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS}`,
+            `id, pieceName, status, trackingCode, orderProjectId, externalAssemblyInspectionId, partRequestReasonId, client:Client(name), ${EXPEDITION_PART_REQUEST_ORDER_EMBED}, ${EXPEDITION_PART_REQUEST_ORDER_PROJECT_EMBED_NO_STATUS}`
         ];
         let lastError = null;
         let data = [];
@@ -2054,7 +2165,8 @@ async function searchExpeditionEntities(entityType, queryText, limit = 25, optio
         if (lastError) throw lastError;
         const rows = (data || [])
             .filter(row => !isExpeditionPartRequestSearchExcluded(row))
-            .filter(isExpeditionPartRequestEligibleForRoute);
+            .filter(isExpeditionPartRequestEligibleForRoute)
+            .map(normalizeExpeditionPartRequestRow);
         return enrichExpeditionEntityRowsWithOrderProjectStatus(rows);
     }
 
@@ -2063,7 +2175,7 @@ async function searchExpeditionEntities(entityType, queryText, limit = 25, optio
     }
 
     if (entityType === 'Purchase') {
-        return searchExpeditionPurchaseEntities(q, max);
+        return searchExpeditionPurchaseEntities(q, max, options);
     }
 
     if (entityType === 'Fueling') {
@@ -2269,6 +2381,7 @@ window.fetchExpeditionEntitiesForFabricaRotaPreview = fetchExpeditionEntitiesFor
 window.filterExpeditionEntitiesAvailableForRoute = filterExpeditionEntitiesAvailableForRoute;
 window.formatExpeditionEntityStatusDisplayLabel = formatExpeditionEntityStatusDisplayLabel;
 window.getExpeditionPurchaseTypeDisplayLabel = getExpeditionPurchaseTypeDisplayLabel;
+window.EXPEDITION_PURCHASE_SEARCH_TYPE_FILTERS = EXPEDITION_PURCHASE_SEARCH_TYPE_FILTERS;
 window.fetchExpeditionRouteSummaryForPurchase = fetchExpeditionRouteSummaryForPurchase;
 window.formatExpeditionPurchaseVolumeTransitLabel = formatExpeditionPurchaseVolumeTransitLabel;
 window.tryMarkPartRequestDeliveredAfterExpeditionUnload = tryMarkPartRequestDeliveredAfterExpeditionUnload;

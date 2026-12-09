@@ -114,6 +114,9 @@ function initAppEvents() {
     bindOrderProjectEntregaEvents();
     bindNomearEvents();
     bindImplementationEvents();
+    if (typeof bindImplantacaoProjectLabelEvents === 'function') {
+        bindImplantacaoProjectLabelEvents();
+    }
     bindDetailingEvents();
     bindPurchaseEvents();
     bindPpcpEvents();
@@ -128,6 +131,7 @@ function initAppEvents() {
     if (typeof bindProgramacoesEvents === 'function') bindProgramacoesEvents();
     if (typeof bindRequisicoesEvents === 'function') bindRequisicoesEvents();
     if (typeof bindExpedicaoEvents === 'function') bindExpedicaoEvents();
+    if (typeof bindFabricaEvents === 'function') bindFabricaEvents();
     if (typeof bindExpedicaoRouteWizardEvents === 'function') bindExpedicaoRouteWizardEvents();
     if (typeof bindExpedicaoBoardingEvents === 'function') bindExpedicaoBoardingEvents();
     if (typeof bindExpedicaoUnloadingEvents === 'function') bindExpedicaoUnloadingEvents();

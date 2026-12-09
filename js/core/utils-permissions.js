@@ -132,6 +132,14 @@ function canActPendenciasFabrica(user = currentUser) {
         || isFactoryCoordination(user);
 }
 
+function canAccessFabricaBeneficiamento(user = currentUser) {
+    if (!user?.id || isThirdParty(user)) return false;
+    return isAdmin(user)
+        || isGestorFabrica(user)
+        || isFactoryAdministrative(user)
+        || isFactoryCoordination(user);
+}
+
 function canSeePendenciasFabricaRotaMenu(user = currentUser) {
     return canSeeAllPendenciasMenus() || isFactoryCoordination(user);
 }

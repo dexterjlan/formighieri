@@ -4,6 +4,18 @@ const ORDER_PROJECT_SUBSTATUS_TECHNICAL_STATUS = 'Projeto Técnico';
 const ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING = 'InternalAssemblyAwaiting';
 const ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING_LABEL = 'Aguardando';
 const ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS = 'Montagem Interna';
+const ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS = 'Em Produção';
+
+const ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS = [
+    { kind: 'ProductionAwaitingMaterial', label: 'Ag. Material' },
+    { kind: 'ProductionBeneficiamento', label: 'Beneficiamento' },
+    { kind: 'ProductionAwaitingInternalAssembly', label: 'Ag. Mont. Int.' }
+];
+
+const ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS = [
+    'ProductionAwaitingMaterial',
+    'ProductionBeneficiamento'
+];
 
 const ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = [
     { kind: 'InternalAssemblyPainting', label: 'Pintura' },
@@ -34,6 +46,25 @@ function isOrderProjectInternalAssemblySubstatusKind(kind) {
     return getOrderProjectInternalAssemblySubstatusKindList().includes(kind);
 }
 
+function getOrderProjectProductionSubstatusKindList() {
+    return ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS.map(item => item.kind);
+}
+
+function getOrderProjectProductionSubstatusLabel(kind) {
+    const match = ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS.find(item => item.kind === kind);
+    return match?.label || kind || 'Substatus';
+}
+
+function isOrderProjectProductionSubstatusKind(kind) {
+    return getOrderProjectProductionSubstatusKindList().includes(kind);
+}
+
+function getNextOrderProjectProductionSubstatusKind(currentKind) {
+    if (currentKind === 'ProductionAwaitingMaterial') return 'ProductionBeneficiamento';
+    if (currentKind === 'ProductionBeneficiamento') return 'ProductionAwaitingInternalAssembly';
+    return null;
+}
+
 function isOrderProjectSubstatusTableMissingError(error) {
     const message = String(error?.message || error || '').toLowerCase();
     return message.includes('orderprojectsubstatus')
@@ -47,6 +78,11 @@ function formatOrderProjectSubstatusError(error) {
         return 'Execute supabase/feats/add-internal-assembly-awaiting-substatus.sql no Supabase SQL Editor.';
     }
     const message = String(error?.message || error || '').toLowerCase();
+    if (message.includes('productionawaitingmaterial')
+        || message.includes('productionbeneficiamento')
+        || message.includes('orderprojectsubstatus_kind_check')) {
+        return 'Execute supabase/feats/add-production-substatus-em-producao.sql no Supabase SQL Editor.';
+    }
     if (message.includes('note') && (message.includes('column') || message.includes('schema cache'))) {
         return 'Execute supabase/feats/add-order-project-substatus-note.sql no Supabase SQL Editor.';
     }
@@ -124,6 +160,16 @@ function renderOrderProjectAwaitingRequestFlagHtml() {
     );
 }
 
+function renderOrderProjectProductionSubstatusFlagHtml(openRow = null) {
+    if (!openRow?.kind) return '';
+    const label = getOrderProjectProductionSubstatusLabel(openRow.kind);
+    return renderOrderProjectSubstatusTagHtml(
+        label,
+        'Substatus em produção',
+        openRow.id
+    );
+}
+
 function renderOrderProjectInternalAssemblySubstatusFlagsHtml(openRows = []) {
     const rows = Array.isArray(openRows) ? openRows : [];
     if (!rows.length) return '';
@@ -147,6 +193,14 @@ function renderOrderProjectInternalAssemblySubstatusFlagsHtml(openRows = []) {
         );
         return renderOrderProjectSubstatusTagHtml(label, title, sample?.id);
     }).join('');
+}
+
+function applyProductionSubstatusOpenToProject(project, openRow = null) {
+    if (!project) return project;
+    project.productionSubstatusOpen = openRow || null;
+    project.productionSubstatusKind = openRow?.kind || null;
+    project.productionSubstatusId = openRow?.id || null;
+    return project;
 }
 
 function applyInternalAssemblySubstatusOpenToProject(project, openRows = []) {
@@ -214,6 +268,9 @@ function getOrderProjectOpenSubstatusFilterLabels(project) {
     (project.internalAssemblySubstatusOpen || []).forEach(row => {
         labels.push(getOrderProjectInternalAssemblySubstatusLabel(row.kind));
     });
+    if (project.productionSubstatusOpen?.kind) {
+        labels.push(getOrderProjectProductionSubstatusLabel(project.productionSubstatusOpen.kind));
+    }
     return labels;
 }
 
@@ -229,6 +286,10 @@ function renderOrderProjectOpenSubstatusFlagsHtml(project, options = {}) {
             resolved.internalAssemblySubstatusOpen
         );
         if (montagemHtml) parts.push(montagemHtml);
+    }
+    if (resolved.productionSubstatusOpen?.kind) {
+        const productionHtml = renderOrderProjectProductionSubstatusFlagHtml(resolved.productionSubstatusOpen);
+        if (productionHtml) parts.push(productionHtml);
     }
     if (!parts.length) return '';
     return `<span class="order-project-substatus-flags inline-flex flex-wrap items-center gap-1">${parts.join('')}</span>`;
@@ -263,6 +324,37 @@ async function fetchOpenSubstatusRowsByProjectIds(projectIds = [], kind) {
         const projectId = Number(row.orderProjectId);
         if (!grouped[projectId]) grouped[projectId] = [];
         grouped[projectId].push(row);
+    });
+    return grouped;
+}
+
+async function fetchOpenProductionSubstatusByProjectIds(projectIds = []) {
+    const ids = [...new Set((projectIds || []).map(Number).filter(Boolean))];
+    const kinds = getOrderProjectProductionSubstatusKindList();
+    if (!ids.length || !kinds.length) return {};
+
+    const { data, error } = await supabaseClient
+        .from('OrderProjectSubstatus')
+        .select('id, orderProjectId, kind, startedAt, endedAt, note')
+        .in('orderProjectId', ids)
+        .in('kind', kinds)
+        .is('endedAt', null)
+        .order('startedAt', { ascending: true })
+        .order('id', { ascending: true });
+
+    if (error) {
+        if (isOrderProjectSubstatusTableMissingError(error)) {
+            console.warn('fetchOpenProductionSubstatusByProjectIds:', formatOrderProjectSubstatusError(error));
+            return {};
+        }
+        throw error;
+    }
+
+    const grouped = {};
+    (data || []).forEach(row => {
+        const projectId = Number(row.orderProjectId);
+        if (grouped[projectId]) return;
+        grouped[projectId] = row;
     });
     return grouped;
 }
@@ -309,9 +401,10 @@ async function attachOpenOrderProjectSubstatuses(projects = []) {
     if (!list.length) return list;
 
     const projectIds = list.map(project => project.id);
-    const [awaitingByProject, montagemByProject] = await Promise.all([
+    const [awaitingByProject, montagemByProject, productionByProject] = await Promise.all([
         fetchOpenAwaitingRequestByProjectIds(projectIds),
-        fetchOpenInternalAssemblySubstatusByProjectIds(projectIds)
+        fetchOpenInternalAssemblySubstatusByProjectIds(projectIds),
+        fetchOpenProductionSubstatusByProjectIds(projectIds)
     ]);
 
     list.forEach(project => {
@@ -322,6 +415,7 @@ async function attachOpenOrderProjectSubstatuses(projects = []) {
 
         const openMontagem = montagemByProject[Number(project.id)] || [];
         applyInternalAssemblySubstatusOpenToProject(project, openMontagem);
+        applyProductionSubstatusOpenToProject(project, productionByProject[Number(project.id)] || null);
     });
     return list;
 }
@@ -477,6 +571,192 @@ async function startOrderProjectAwaitingRequest(projectId) {
     return data;
 }
 
+async function assertNoOpenOrderProjectProductionSubstatus(projectId) {
+    const id = Number(projectId);
+    if (!id) return;
+
+    const grouped = await fetchOpenProductionSubstatusByProjectIds([id]);
+    if (grouped[id]) {
+        throw new Error('Já existe um substatus de produção em aberto para este projeto.');
+    }
+}
+
+async function startOrderProjectProductionSubstatus(projectId, kind) {
+    const id = Number(projectId);
+    if (!id) throw new Error('Projeto inválido.');
+    if (!isOrderProjectProductionSubstatusKind(kind)) {
+        throw new Error('Tipo de substatus de produção inválido.');
+    }
+
+    await assertNoOpenOrderProjectProductionSubstatus(id);
+
+    const now = new Date().toISOString();
+    const { data, error } = await supabaseClient
+        .from('OrderProjectSubstatus')
+        .insert({
+            orderProjectId: id,
+            kind,
+            startedAt: now,
+            startedById: currentUser?.id || null,
+            createdAt: now,
+            updatedAt: now
+        })
+        .select('id, orderProjectId, kind, startedAt')
+        .single();
+
+    if (error) {
+        if (isOrderProjectSubstatusDuplicateOpenError(error)) {
+            throw new Error(`Já existe um substatus "${getOrderProjectProductionSubstatusLabel(kind)}" em aberto.`);
+        }
+        throw new Error(formatOrderProjectSubstatusError(error));
+    }
+
+    return data;
+}
+
+async function endOrderProjectProductionSubstatusById(substatusId, projectId = null) {
+    const id = Number(substatusId);
+    if (!id) throw new Error('Substatus inválido.');
+
+    const kinds = getOrderProjectProductionSubstatusKindList();
+    const now = new Date().toISOString();
+    let query = supabaseClient
+        .from('OrderProjectSubstatus')
+        .update({
+            endedAt: now,
+            endedById: currentUser?.id || null,
+            updatedAt: now
+        })
+        .eq('id', id)
+        .in('kind', kinds)
+        .is('endedAt', null);
+
+    if (projectId) {
+        query = query.eq('orderProjectId', Number(projectId));
+    }
+
+    const { data, error } = await query.select('id, kind, endedAt, orderProjectId').maybeSingle();
+    if (error) throw new Error(formatOrderProjectSubstatusError(error));
+    if (!data) throw new Error('Não há substatus de produção em aberto para encerrar.');
+    return data;
+}
+
+async function ensureOrderProjectProductionSubstatusStarted(projectId) {
+    const id = Number(projectId);
+    if (!id) return null;
+
+    const grouped = await fetchOpenProductionSubstatusByProjectIds([id]);
+    if (grouped[id]) return grouped[id];
+
+    return startOrderProjectProductionSubstatus(id, 'ProductionAwaitingMaterial');
+}
+
+async function endOpenOrderProjectProductionAwaitingInternalAssembly(projectId) {
+    const id = Number(projectId);
+    if (!id) return null;
+
+    const grouped = await fetchOpenProductionSubstatusByProjectIds([id]);
+    const open = grouped[id];
+    if (!open || open.kind !== 'ProductionAwaitingInternalAssembly') return null;
+    return endOrderProjectProductionSubstatusById(open.id, id);
+}
+
+async function advanceOrderProjectProductionSubstatus(projectId) {
+    const id = Number(projectId);
+    if (!id) throw new Error('Projeto inválido.');
+
+    const grouped = await fetchOpenProductionSubstatusByProjectIds([id]);
+    const open = grouped[id];
+    if (!open) {
+        throw new Error('Não há substatus de produção em aberto para avançar.');
+    }
+
+    const nextKind = getNextOrderProjectProductionSubstatusKind(open.kind);
+    if (!nextKind) {
+        throw new Error('Este substatus não pode ser avançado nesta tela.');
+    }
+
+    if (!ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS.includes(open.kind)) {
+        throw new Error('Este substatus não pode ser avançado nesta tela.');
+    }
+
+    await endOrderProjectProductionSubstatusById(open.id, id);
+    const started = await startOrderProjectProductionSubstatus(id, nextKind);
+    await syncOrderProjectProductionSubstatusForProject(id);
+    if (typeof refreshOrderProjectSubstatusFlagsInOrderList === 'function') {
+        refreshOrderProjectSubstatusFlagsInOrderList(id);
+    }
+    return started;
+}
+
+async function syncOrderProjectProductionSubstatusForProject(projectId) {
+    const id = Number(projectId);
+    if (!id) return null;
+
+    const grouped = await fetchOpenProductionSubstatusByProjectIds([id]);
+    const openRow = grouped[id] || null;
+
+    if (typeof orderProjectsCache !== 'undefined' && Array.isArray(orderProjectsCache)) {
+        const project = orderProjectsCache.find(item => Number(item.id) === id);
+        if (project) applyProductionSubstatusOpenToProject(project, openRow);
+    }
+
+    if (typeof programacaoProducaoCache !== 'undefined' && programacaoProducaoCache.projectsById?.[id]) {
+        applyProductionSubstatusOpenToProject(programacaoProducaoCache.projectsById[id], openRow);
+    }
+
+    return openRow;
+}
+
+async function applyOrderProjectSubstatusOnStatusChange(projectId, { newStatusName, previousStatusName } = {}) {
+    const id = Number(projectId);
+    if (!id) return;
+
+    const newName = String(newStatusName || '').trim();
+    if (newName === ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS) {
+        await ensureOrderProjectProductionSubstatusStarted(id);
+    }
+
+    if (newName === ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS) {
+        await endOpenOrderProjectProductionAwaitingInternalAssembly(id);
+    }
+
+    await syncOrderProjectProductionSubstatusForProject(id);
+}
+
+async function applyOrderProjectSubstatusOnStatusIdChange(projectId, newStatusId, previousStatusId = null) {
+    if (typeof loadOrderProjectStatusesCache === 'function') {
+        await loadOrderProjectStatusesCache();
+    }
+    const newStatus = typeof getOrderProjectStatusesByIds === 'function'
+        ? getOrderProjectStatusesByIds([newStatusId])[0]
+        : null;
+    const previousStatus = typeof getOrderProjectStatusesByIds === 'function' && previousStatusId
+        ? getOrderProjectStatusesByIds([previousStatusId])[0]
+        : null;
+
+    await applyOrderProjectSubstatusOnStatusChange(projectId, {
+        newStatusName: newStatus?.name || '',
+        previousStatusName: previousStatus?.name || ''
+    });
+}
+
+function isOrderProjectBeneficiamentoEligible(project) {
+    if (!project?.id) return false;
+    const statusName = typeof getOrderProjectStatusName === 'function'
+        ? getOrderProjectStatusName(project)
+        : (project.projectStatus?.name || '');
+    if (statusName !== ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS) return false;
+    const kind = project.productionSubstatusKind || project.productionSubstatusOpen?.kind;
+    return ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS.includes(kind);
+}
+
+function canAdvanceOrderProjectProductionSubstatus(project) {
+    return isOrderProjectBeneficiamentoEligible(project)
+        && typeof canAccessFabricaBeneficiamento === 'function'
+        && canAccessFabricaBeneficiamento();
+}
+
 async function endOrderProjectAwaitingRequest(project) {
     const substatusId = Number(project?.awaitingRequestSubstatusId);
     const projectId = Number(project?.id);
@@ -511,12 +791,18 @@ function getOrderProjectSubstatusKindsForStatusName(statusName) {
     if (name === ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS) {
         return getOrderProjectInternalAssemblySubstatusKindList();
     }
+    if (name === ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS) {
+        return getOrderProjectProductionSubstatusKindList();
+    }
     return [];
 }
 
 function getOrderProjectSubstatusKindLabel(kind) {
     if (kind === ORDER_PROJECT_SUBSTATUS_AWAITING_REQUEST) {
         return ORDER_PROJECT_SUBSTATUS_AWAITING_REQUEST_LABEL;
+    }
+    if (isOrderProjectProductionSubstatusKind(kind)) {
+        return getOrderProjectProductionSubstatusLabel(kind);
     }
     return getOrderProjectInternalAssemblySubstatusLabel(kind);
 }
@@ -629,7 +915,21 @@ async function promptEndOrderProjectAwaitingRequest(project) {
 window.ORDER_PROJECT_SUBSTATUS_AWAITING_REQUEST = ORDER_PROJECT_SUBSTATUS_AWAITING_REQUEST;
 window.ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING = ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING;
 window.ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS = ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS;
+window.ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS = ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS;
+window.ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS = ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS;
+window.ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS = ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS;
 window.ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS;
+window.getOrderProjectProductionSubstatusKindList = getOrderProjectProductionSubstatusKindList;
+window.getOrderProjectProductionSubstatusLabel = getOrderProjectProductionSubstatusLabel;
+window.isOrderProjectBeneficiamentoEligible = isOrderProjectBeneficiamentoEligible;
+window.canAdvanceOrderProjectProductionSubstatus = canAdvanceOrderProjectProductionSubstatus;
+window.fetchOpenProductionSubstatusByProjectIds = fetchOpenProductionSubstatusByProjectIds;
+window.ensureOrderProjectProductionSubstatusStarted = ensureOrderProjectProductionSubstatusStarted;
+window.advanceOrderProjectProductionSubstatus = advanceOrderProjectProductionSubstatus;
+window.applyOrderProjectSubstatusOnStatusChange = applyOrderProjectSubstatusOnStatusChange;
+window.applyOrderProjectSubstatusOnStatusIdChange = applyOrderProjectSubstatusOnStatusIdChange;
+window.syncOrderProjectProductionSubstatusForProject = syncOrderProjectProductionSubstatusForProject;
+window.renderOrderProjectProductionSubstatusFlagHtml = renderOrderProjectProductionSubstatusFlagHtml;
 window.getOrderProjectInternalAssemblySubstatusKindList = getOrderProjectInternalAssemblySubstatusKindList;
 window.getOrderProjectInternalAssemblySubstatusLabel = getOrderProjectInternalAssemblySubstatusLabel;
 window.isOrderProjectAwaitingRequest = isOrderProjectAwaitingRequest;

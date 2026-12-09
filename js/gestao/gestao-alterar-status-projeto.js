@@ -275,6 +275,13 @@ async function saveGestaoAlterarStatusPendingChanges() {
             await createDetalhamentoForProject(change.projectId);
         }
 
+        if (typeof applyOrderProjectSubstatusOnStatusChange === 'function') {
+            await applyOrderProjectSubstatusOnStatusChange(change.projectId, {
+                newStatusName: change.newStatusName,
+                previousStatusName: change.currentStatusName
+            });
+        }
+
         const statusCell = change.row?.querySelector('td:nth-child(4)');
         if (statusCell) {
             statusCell.textContent = change.newStatusName;

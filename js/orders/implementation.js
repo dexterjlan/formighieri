@@ -1293,6 +1293,14 @@ async function updateOrderProjectStatusForImplantacao(orderProjectId, statusName
         throw new Error(`Status "${statusName}" não encontrado.`);
     }
 
+    let previousStatusId = null;
+    const { data: previousRow } = await supabaseClient
+        .from('OrderProject')
+        .select('statusId')
+        .eq('id', orderProjectId)
+        .maybeSingle();
+    previousStatusId = previousRow?.statusId ?? null;
+
     const now = new Date().toISOString();
     const { error } = await supabaseClient
         .from('OrderProject')
@@ -1304,6 +1312,10 @@ async function updateOrderProjectStatusForImplantacao(orderProjectId, statusName
         .eq('id', orderProjectId);
 
     if (error) throw error;
+
+    if (typeof applyOrderProjectSubstatusOnStatusIdChange === 'function') {
+        await applyOrderProjectSubstatusOnStatusIdChange(orderProjectId, statusId, previousStatusId);
+    }
 }
 
 function isImplantacaoModalOpen() {
@@ -1534,6 +1546,7 @@ const implantacaoModalOverlay = typeof createAppOverlayHelper === 'function'
             'btn-implantacao-enviar-producao',
             'btn-implantacao-enviar-compras',
             'btn-implantacao-encerrar',
+            'btn-implantacao-print-label',
             'btn-implantacao-salvar',
             'btn-implantacao-detalhamento-select-file',
             'btn-implantacao-detalhamento-send',

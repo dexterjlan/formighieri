@@ -430,21 +430,17 @@ async function cancelGestaoDetailingRecord(detailingId, projectName, orderCode, 
 }
 
 function showGestaoCancelDetailingPanel() {
+    if (typeof showGestaoAlterarStatusDetalhamentoPanel === 'function') {
+        showGestaoAlterarStatusDetalhamentoPanel();
+        return;
+    }
     if (!isAdmin()) {
         alertAppDialog('Somente administradores podem acessar Alterar Status Detalhamento.', { variant: 'warning', title: 'Aviso' });
         return;
     }
-
-    if (typeof showSystemSettings === 'function') {
-        void showSystemSettings('cancel-detailing');
-    }
 }
 
 function bindGestaoCancelDetailingEvents() {
-    document.getElementById('settings-nav-cancel-detailing')?.addEventListener('click', () => {
-        showGestaoCancelDetailingPanel();
-    });
-
     document.getElementById('gestao-cancel-detailing-filter-form')?.addEventListener('submit', async (event) => {
         event.preventDefault();
         await loadGestaoCancelDetailingList();

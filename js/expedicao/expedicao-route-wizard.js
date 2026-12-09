@@ -85,6 +85,7 @@ function createEmptyExpedicaoWizardState() {
         pendingItem: null,
         stopEditMode: false,
         stopsDisplayEnriched: false,
+        purchaseTypeFilter: '',
         maps: null
     };
 }
@@ -983,6 +984,10 @@ async function renderExpedicaoRouteWizard() {
             expedicaoWizardState?.pickEntityType || ''
         );
         const searchHidden = pickupSelected;
+        const purchaseSelected = (expedicaoWizardState?.pickEntityType || '') === 'Purchase';
+        const purchaseTypeFilters = typeof EXPEDITION_PURCHASE_SEARCH_TYPE_FILTERS !== 'undefined'
+            ? EXPEDITION_PURCHASE_SEARCH_TYPE_FILTERS
+            : [{ value: '', label: 'Todos os tipos' }];
         const pickIntro = expedicaoWizardState.stopEditMode
             ? 'Inclua um item nesta parada. Só é possível adicionar itens com o mesmo endereço da parada.'
             : 'Escolha o tipo e o item. Cada parada tem um endereço; itens no mesmo endereço podem ficar na mesma parada. Endereço diferente vira nova parada automaticamente.';
@@ -1002,6 +1007,14 @@ async function renderExpedicaoRouteWizard() {
                         <label class="block text-xs font-semibold text-slate-500 mb-1">${fuelingSelected ? 'Busca (nome do posto)' : 'Busca (código, nome)'}</label>
                         <input type="text" id="expedition-wizard-entity-query"
                             class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" placeholder="${fuelingSelected ? 'Nome do posto' : 'Digite para buscar'}">
+                    </div>
+                    <div id="expedition-wizard-purchase-type-filter-wrap" class="${purchaseSelected && !searchHidden ? '' : 'hidden'}">
+                        <label class="block text-xs font-semibold text-slate-500 mb-1">Tipo de compra</label>
+                        <select id="expedition-wizard-purchase-type-filter" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg">
+                            ${purchaseTypeFilters.map(opt => `
+                                <option value="${escapeHtml(opt.value)}"${opt.value === (expedicaoWizardState.purchaseTypeFilter || '') ? ' selected' : ''}>${escapeHtml(opt.label)}</option>
+                            `).join('')}
+                        </select>
                     </div>
                 </div>
                 <div id="expedition-wizard-pickup-panel" class="${pickupSelected ? '' : 'hidden'}">
@@ -1187,16 +1200,23 @@ function bindExpedicaoWizardEntitySearch() {
     const wizardMount = document.getElementById('expedition-route-wizard-mount');
     let timer = null;
 
+    const purchaseTypeFilterSelect = () => document.getElementById('expedition-wizard-purchase-type-filter');
+
     const syncPickupLayout = () => {
         const entityType = typeSelect?.value || '';
         expedicaoWizardState.pickEntityType = entityType;
         const pickup = isExpedicaoWizardPickupEntityType(entityType);
         const fueling = isExpedicaoWizardFuelingEntityType(entityType);
+        const purchase = entityType === 'Purchase';
         const hideSearch = pickup;
         document.getElementById('expedition-wizard-pickup-panel')?.classList.toggle('hidden', !pickup);
         document.getElementById('expedition-wizard-fueling-panel')?.classList.toggle('hidden', !fueling);
         document.getElementById('expedition-wizard-search-panel')?.classList.toggle('hidden', hideSearch);
         document.getElementById('expedition-wizard-search-field-wrap')?.classList.toggle('hidden', hideSearch);
+        document.getElementById('expedition-wizard-purchase-type-filter-wrap')?.classList.toggle('hidden', hideSearch || !purchase);
+        if (!purchase) {
+            expedicaoWizardState.purchaseTypeFilter = '';
+        }
         const pickBack = expeditionWizardPickStepBackFooterButton();
         const editingStop = Boolean(expedicaoWizardState.stopEditMode);
         syncExpedicaoWizardFooter([
@@ -1234,7 +1254,10 @@ function bindExpedicaoWizardEntitySearch() {
 
         mount.innerHTML = '<p class="text-xs text-slate-400 p-3 text-center">Buscando...</p>';
         try {
-            const rawRows = await searchExpeditionEntities(entityType, query, 30);
+            const searchOptions = entityType === 'Purchase'
+                ? { purchaseTypeFilter: purchaseTypeFilterSelect()?.value || expedicaoWizardState?.purchaseTypeFilter || '' }
+                : {};
+            const rawRows = await searchExpeditionEntities(entityType, query, 30, searchOptions);
             const excludeRouteId = expedicaoWizardState?.editingRouteId ?? null;
             const pickTargets = (rawRows || []).map(row => (
                 typeof getExpeditionPickTarget === 'function'
@@ -1372,6 +1395,10 @@ function bindExpedicaoWizardEntitySearch() {
         timer = setTimeout(runSearch, 300);
     });
     typeSelect?.addEventListener('change', syncPickupLayout);
+    purchaseTypeFilterSelect()?.addEventListener('change', () => {
+        expedicaoWizardState.purchaseTypeFilter = purchaseTypeFilterSelect()?.value || '';
+        runSearch();
+    });
     syncPickupLayout();
 }
 

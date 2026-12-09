@@ -305,6 +305,14 @@ function collectPendenciasAguardandoMedicaoModalSelections() {
 }
 
 async function updateOrderProjectStatusWithObservation(projectId, statusId, observation = null) {
+    let previousStatusId = null;
+    const { data: previousRow } = await supabaseClient
+        .from('OrderProject')
+        .select('statusId')
+        .eq('id', projectId)
+        .maybeSingle();
+    previousStatusId = previousRow?.statusId ?? null;
+
     const now = new Date().toISOString();
     let payload = {
         statusId,
@@ -330,6 +338,10 @@ async function updateOrderProjectStatusWithObservation(projectId, statusId, obse
                 updatedAt: now
             })
             .eq('id', projectId));
+    }
+
+    if (!error && typeof applyOrderProjectSubstatusOnStatusIdChange === 'function') {
+        await applyOrderProjectSubstatusOnStatusIdChange(projectId, statusId, previousStatusId);
     }
 
     return error;

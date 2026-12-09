@@ -207,7 +207,12 @@ function getGestaoControlPanelProjectStatusBadgeClass(project) {
 
 function renderGestaoControlPanelProjectStatusBadge(project) {
     const label = getGestaoControlPanelProjectStatusLabel(project);
-    return renderGestaoControlPanelBadge(label, getGestaoControlPanelProjectStatusBadgeClass(project));
+    const statusBadge = renderGestaoControlPanelBadge(label, getGestaoControlPanelProjectStatusBadgeClass(project));
+    const substatusFlags = typeof renderOrderProjectOpenSubstatusFlagsHtml === 'function'
+        ? renderOrderProjectOpenSubstatusFlagsHtml(project)
+        : '';
+    if (!substatusFlags) return statusBadge;
+    return `<span class="inline-flex flex-wrap items-center justify-end gap-1">${statusBadge}${substatusFlags}</span>`;
 }
 
 function renderGestaoControlPanelThirdPartyStatusBadge(status) {
@@ -768,6 +773,11 @@ async function fetchGestaoControlPanelData(filters = {}) {
     });
 
     const purchaseLookup = buildGestaoControlPanelPurchaseLookup(purchases);
+
+    const allProjects = orders.flatMap(order => order.projects || []);
+    if (allProjects.length && typeof attachOpenOrderProjectSubstatuses === 'function') {
+        await attachOpenOrderProjectSubstatuses(allProjects);
+    }
 
     orders = orders.map(order => ({
         ...order,

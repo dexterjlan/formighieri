@@ -118,6 +118,10 @@ function normalizeExpedicaoSectionId(sectionId) {
     return getDefaultExpedicaoSection();
 }
 
+function getExpedicaoActiveSection() {
+    return expedicaoActiveSection;
+}
+
 function expeditionSqlHint() {
     return 'Execute supabase/feats/create-expedition-route.sql no Supabase SQL Editor (DEV). Ver PENDING-PROD-SQL.md.';
 }
@@ -182,18 +186,10 @@ function renderExpedicaoMobileSectionBar() {
 }
 
 function renderExpedicaoSidebar() {
-    const nav = document.getElementById('expedicao-sidebar-nav');
-    if (!nav) return;
-
-    const markSelection = !document.getElementById('expedicao-view')?.classList.contains('hidden');
-    nav.innerHTML = getExpedicaoNavSections().map(section => `
-        <button type="button"
-            class="app-nav-item app-nav-item--nested ${markSelection && expedicaoActiveSection === section.id ? 'is-active' : ''}"
-            data-expedicao-section="${section.id}">
-            ${renderExpeditionIcon(section.icon, 'app-nav-icon')}
-            <span>${escapeHtml(section.label)}</span>
-        </button>
-    `).join('');
+    if (typeof renderFabricaSidebar === 'function') {
+        renderFabricaSidebar();
+        return;
+    }
 
     renderExpedicaoMobileSectionBar();
     if (typeof refreshMobileMenuIfOpen === 'function') refreshMobileMenuIfOpen();
@@ -244,6 +240,9 @@ async function loadExpedicaoContent() {
 function ensureExpedicaoViewVisible() {
     const view = document.getElementById('expedicao-view');
     if (!view?.classList.contains('hidden')) return;
+    if (typeof openFabricaNavGroup === 'function') {
+        openFabricaNavGroup();
+    }
     if (typeof hideSubViews === 'function') hideSubViews();
     view.classList.remove('hidden');
     if (typeof updateMainNavActive === 'function') updateMainNavActive('expedicao');
@@ -272,9 +271,8 @@ function showExpedicao(sectionId) {
         expedicaoActiveSection = normalizeExpedicaoSectionId(expedicaoActiveSection);
     }
 
-    const details = document.getElementById('btn-expedicao');
-    if (details?.tagName === 'DETAILS') {
-        details.open = true;
+    if (typeof openFabricaNavGroup === 'function') {
+        openFabricaNavGroup();
     }
 
     hideSubViews();
@@ -310,15 +308,11 @@ async function restoreExpedicaoView(state = {}) {
 }
 
 function updateExpedicaoNav() {
-    const btn = document.getElementById('btn-expedicao');
-    if (!btn) return;
-    if (typeof hasInstallerOnlyAccess === 'function' && hasInstallerOnlyAccess()) {
-        btn.classList.add('hidden');
+    if (typeof updateFabricaNav === 'function') {
+        updateFabricaNav();
         return;
     }
-    const canAccess = typeof canAccessExpedicao === 'function' && canAccessExpedicao();
-    btn.classList.toggle('hidden', !canAccess);
-    if (canAccess) renderExpedicaoSidebar();
+    renderExpedicaoSidebar();
 }
 
 const expedicaoActionOverlay = typeof createAppOverlayHelper === 'function'
@@ -330,18 +324,6 @@ function setExpedicaoActionLoading(active, message = 'Processando...', status = 
 }
 
 function bindExpedicaoEvents() {
-    document.getElementById('btn-expedicao')?.addEventListener('click', event => {
-        if (event.target.closest('#expedicao-sidebar-nav')) return;
-        if (!event.target.closest('summary')) return;
-        event.preventDefault();
-        const details = event.currentTarget;
-        details.open = true;
-        const defaultSection = typeof getDefaultExpedicaoSection === 'function'
-            ? getDefaultExpedicaoSection()
-            : 'route';
-        showExpedicao(defaultSection);
-    });
-
     const onExpedicaoSectionClick = event => {
         const btn = event.target.closest('[data-expedicao-section]');
         if (!btn) return;
@@ -353,6 +335,7 @@ function bindExpedicaoEvents() {
     document.getElementById('expedicao-mobile-sections')?.addEventListener('click', onExpedicaoSectionClick);
 }
 
+window.getExpedicaoActiveSection = getExpedicaoActiveSection;
 window.showExpedicao = showExpedicao;
 window.restoreExpedicaoView = restoreExpedicaoView;
 window.updateExpedicaoNav = updateExpedicaoNav;
