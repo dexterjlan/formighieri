@@ -2442,55 +2442,74 @@
 
     <!-- MODAL: INICIAR MONTAGEM INTERNA (lista de projetos do pedido) -->
     <div id="order-project-montagem-inicio-modal"
-        class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-        <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
-            <h3 class="font-bold text-base text-slate-900 mb-1">Iniciar Mont. Int.</h3>
-            <p id="order-project-montagem-inicio-context" class="text-xs text-slate-500 mb-4"></p>
-            <div class="space-y-3">
+        class="order-project-montagem-sheet hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[60]"
+        role="presentation">
+        <div class="order-project-montagem-sheet__panel bg-white rounded-2xl p-6 w-full max-w-md shadow-xl"
+            role="dialog" aria-modal="true" aria-labelledby="order-project-montagem-inicio-title">
+            <h3 id="order-project-montagem-inicio-title" class="order-project-montagem-sheet__title font-bold text-base text-slate-900 mb-1">
+                Iniciar Mont. Int.
+            </h3>
+            <p id="order-project-montagem-inicio-context" class="order-project-montagem-sheet__context text-xs text-slate-500 mb-4"></p>
+            <div class="order-project-montagem-sheet__fields space-y-3">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-500 mb-1" for="order-project-montagem-inicio-marceneiro">
+                    <label class="order-project-montagem-sheet__label block text-xs font-semibold text-slate-500 mb-1"
+                        for="order-project-montagem-inicio-marceneiro">
                         Marceneiro <span class="text-red-500">*</span>
                     </label>
                     <select id="order-project-montagem-inicio-marceneiro"
-                        class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-orange-600">
+                        class="order-project-montagem-sheet__field w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-orange-600">
                         <option value="">Carregando...</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-500 mb-1" for="order-project-montagem-inicio-data">
+                    <label class="order-project-montagem-sheet__label block text-xs font-semibold text-slate-500 mb-1"
+                        for="order-project-montagem-inicio-data">
                         Data de início <span class="text-red-500">*</span>
                     </label>
                     <input type="date" id="order-project-montagem-inicio-data"
-                        class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-orange-600">
+                        class="order-project-montagem-sheet__field w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-orange-600">
                 </div>
             </div>
-            <div class="flex gap-2 pt-4 mt-4 border-t border-slate-100">
+            <div class="order-project-montagem-sheet__footer flex gap-2 pt-4 mt-4 border-t border-slate-100">
                 <button type="button" id="order-project-montagem-inicio-cancel"
-                    class="flex-1 bg-slate-100 text-slate-600 py-2 rounded-lg text-xs font-medium hover:bg-slate-200">Cancelar</button>
+                    class="order-project-montagem-sheet__btn order-project-montagem-sheet__btn--secondary flex-1 bg-slate-100 text-slate-600 py-2 rounded-xl text-sm font-semibold hover:bg-slate-200 touch-manipulation">
+                    Cancelar
+                </button>
                 <button type="button" id="order-project-montagem-inicio-submit"
-                    class="flex-1 bg-orange-700 text-white py-2 rounded-lg text-xs font-medium hover:bg-orange-800">Confirmar</button>
+                    class="order-project-montagem-sheet__btn order-project-montagem-sheet__btn--primary flex-1 bg-orange-600 text-white py-2 rounded-xl text-sm font-bold hover:bg-orange-700 touch-manipulation">
+                    Confirmar
+                </button>
             </div>
         </div>
     </div>
 
     <!-- MODAL: FINALIZAR MONTAGEM INTERNA (lista de projetos do pedido) -->
     <div id="order-project-montagem-fim-modal"
-        class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-        <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
-            <h3 class="font-bold text-base text-slate-900 mb-1">Finalizar Mont. Int.</h3>
-            <p id="order-project-montagem-fim-context" class="text-xs text-slate-500 mb-4"></p>
-            <div>
-                <label class="block text-xs font-semibold text-slate-500 mb-1" for="order-project-montagem-fim-data">
+        class="order-project-montagem-sheet hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[60]"
+        role="presentation">
+        <div class="order-project-montagem-sheet__panel bg-white rounded-2xl p-6 w-full max-w-md shadow-xl"
+            role="dialog" aria-modal="true" aria-labelledby="order-project-montagem-fim-title">
+            <h3 id="order-project-montagem-fim-title" class="order-project-montagem-sheet__title font-bold text-base text-slate-900 mb-1">
+                Finalizar Mont. Int.
+            </h3>
+            <p id="order-project-montagem-fim-context" class="order-project-montagem-sheet__context text-xs text-slate-500 mb-4"></p>
+            <div class="order-project-montagem-sheet__fields">
+                <label class="order-project-montagem-sheet__label block text-xs font-semibold text-slate-500 mb-1"
+                    for="order-project-montagem-fim-data">
                     Data de fim da montagem <span class="text-red-500">*</span>
                 </label>
                 <input type="date" id="order-project-montagem-fim-data"
-                    class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-amber-600">
+                    class="order-project-montagem-sheet__field w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-amber-600">
             </div>
-            <div class="flex gap-2 pt-4 mt-4 border-t border-slate-100">
+            <div class="order-project-montagem-sheet__footer flex gap-2 pt-4 mt-4 border-t border-slate-100">
                 <button type="button" id="order-project-montagem-fim-cancel"
-                    class="flex-1 bg-slate-100 text-slate-600 py-2 rounded-lg text-xs font-medium hover:bg-slate-200">Cancelar</button>
+                    class="order-project-montagem-sheet__btn order-project-montagem-sheet__btn--secondary flex-1 bg-slate-100 text-slate-600 py-2 rounded-xl text-sm font-semibold hover:bg-slate-200 touch-manipulation">
+                    Cancelar
+                </button>
                 <button type="button" id="order-project-montagem-fim-submit"
-                    class="flex-1 bg-amber-700 text-white py-2 rounded-lg text-xs font-medium hover:bg-amber-800">Confirmar</button>
+                    class="order-project-montagem-sheet__btn order-project-montagem-sheet__btn--primary flex-1 bg-amber-700 text-white py-2 rounded-xl text-sm font-bold hover:bg-amber-800 touch-manipulation">
+                    Confirmar
+                </button>
             </div>
         </div>
     </div>

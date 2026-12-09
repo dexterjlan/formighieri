@@ -134,6 +134,13 @@ function isPendenciasViewVisibleForMontagem() {
 }
 
 function setOrderProjectMontagemActionLoading(active, message = 'Processando...', status = 'loading') {
+    if (typeof isFabricaBeneficiamentoSectionActive === 'function'
+        && isFabricaBeneficiamentoSectionActive()
+        && typeof setFabricaBeneficiamentoLoading === 'function') {
+        setFabricaBeneficiamentoLoading(active, message, status);
+        return;
+    }
+
     if (isPendenciasViewVisibleForMontagem() && typeof setPendenciasActionLoading === 'function') {
         setPendenciasActionLoading(active, message, status);
         return;
@@ -148,19 +155,31 @@ async function waitOrderProjectMontagemActionStatus(ms) {
     await new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function setOrderProjectMontagemSheetBodyLock(active) {
+    if (typeof isMobileViewport === 'function' && !isMobileViewport()) return;
+    document.body.classList.toggle('order-project-montagem-sheet-open', Boolean(active));
+}
+
 function closeOrderProjectMontagemInicioModal() {
     orderProjectMontagemPending = null;
     toggleModal('order-project-montagem-inicio-modal', false);
+    setOrderProjectMontagemSheetBodyLock(false);
 }
 
 function closeOrderProjectMontagemFimModal() {
     orderProjectMontagemPending = null;
     toggleModal('order-project-montagem-fim-modal', false);
+    setOrderProjectMontagemSheetBodyLock(false);
+}
+
+function canOpenOrderProjectMontagemInicioModal() {
+    if (canActOrderDetailTab('fabrica')) return true;
+    return typeof canAccessFabricaBeneficiamento === 'function' && canAccessFabricaBeneficiamento();
 }
 
 async function openOrderProjectMontagemInicioModal(projectId, projectName = '') {
-    if (!canActOrderDetailTab('fabrica')) {
-        alertAppDialog('Somente Fábrica (Administrativo/Gestor) ou Admin pode registrar montagem.', { variant: 'warning', title: 'Aviso' });
+    if (!canOpenOrderProjectMontagemInicioModal()) {
+        alertAppDialog('Sem permissão para registrar início da montagem interna.', { variant: 'warning', title: 'Aviso' });
         return;
     }
 
@@ -190,6 +209,7 @@ async function openOrderProjectMontagemInicioModal(projectId, projectName = '') 
     };
 
     toggleModal('order-project-montagem-inicio-modal', true);
+    setOrderProjectMontagemSheetBodyLock(true);
 }
 
 async function openOrderProjectMontagemFimModal(projectId, projectName = '') {
@@ -217,9 +237,15 @@ async function openOrderProjectMontagemFimModal(projectId, projectName = '') {
     };
 
     toggleModal('order-project-montagem-fim-modal', true);
+    setOrderProjectMontagemSheetBodyLock(true);
 }
 
 async function refreshOrderProjectMontagemViews() {
+    if (typeof isFabricaBeneficiamentoSectionActive === 'function' && isFabricaBeneficiamentoSectionActive()) {
+        if (typeof loadFabricaBeneficiamento === 'function') {
+            await loadFabricaBeneficiamento();
+        }
+    }
     if (activeOrderId && typeof loadOrderProjects === 'function') {
         await loadOrderProjects(activeOrderId);
     }

@@ -4273,6 +4273,67 @@ body.picker-only-expedition-nav #app-header-nav > .app-nav-divider {
         max-height: 92vh;
     }
 
+    /* Montagem interna: cartão centralizado (não usa bottom sheet genérico do #app-root) */
+    #app-root .order-project-montagem-sheet.fixed.inset-0:not(.hidden) {
+        align-items: center;
+        justify-content: center;
+        padding:
+            max(1rem, env(safe-area-inset-top, 0px))
+            max(1rem, env(safe-area-inset-right, 0px))
+            max(1rem, env(safe-area-inset-bottom, 0px))
+            max(1rem, env(safe-area-inset-left, 0px));
+    }
+
+    #app-root .order-project-montagem-sheet.fixed.inset-0:not(.hidden) > .order-project-montagem-sheet__panel {
+        width: min(100%, 22.5rem);
+        max-width: 22.5rem;
+        max-height: min(90dvh, 100%);
+        margin: 0 auto;
+        padding: 1.25rem 1.125rem calc(1rem + env(safe-area-inset-bottom, 0px));
+        border-radius: 1.25rem;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .order-project-montagem-sheet__title {
+        font-size: 1.0625rem;
+        line-height: 1.3;
+    }
+
+    .order-project-montagem-sheet__context {
+        font-size: 0.8125rem;
+        line-height: 1.35;
+    }
+
+    .order-project-montagem-sheet__label {
+        font-size: 0.6875rem;
+        letter-spacing: 0.02em;
+    }
+
+    .order-project-montagem-sheet__field {
+        font-size: 16px !important;
+        min-height: 2.75rem;
+        padding: 0.625rem 0.75rem;
+        border-radius: 0.75rem;
+    }
+
+    .order-project-montagem-sheet__footer {
+        gap: 0.5rem;
+        padding-top: 1rem;
+        margin-top: 1rem;
+    }
+
+    .order-project-montagem-sheet__btn {
+        min-height: 2.75rem;
+        font-size: 0.9375rem;
+        line-height: 1.2;
+        border-radius: 0.75rem;
+    }
+
+    body.order-project-montagem-sheet-open .app-mobile-topbar {
+        display: none !important;
+    }
+
     .revision-activities-table,
     .revision-history-table {
         font-size: 0.625rem;

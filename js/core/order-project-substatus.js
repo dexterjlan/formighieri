@@ -17,6 +17,11 @@ const ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS = [
     'ProductionBeneficiamento'
 ];
 
+const ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_LIST_KINDS = [
+    ...ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS,
+    'ProductionAwaitingInternalAssembly'
+];
+
 const ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = [
     { kind: 'InternalAssemblyPainting', label: 'Pintura' },
     { kind: 'InternalAssemblyMetalwork', label: 'Serralheria' },
@@ -741,18 +746,37 @@ async function applyOrderProjectSubstatusOnStatusIdChange(projectId, newStatusId
     });
 }
 
+function getOrderProjectProductionSubstatusOpenKind(project) {
+    return project?.productionSubstatusKind || project?.productionSubstatusOpen?.kind || null;
+}
+
 function isOrderProjectBeneficiamentoEligible(project) {
     if (!project?.id) return false;
     const statusName = typeof getOrderProjectStatusName === 'function'
         ? getOrderProjectStatusName(project)
         : (project.projectStatus?.name || '');
     if (statusName !== ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS) return false;
-    const kind = project.productionSubstatusKind || project.productionSubstatusOpen?.kind;
-    return ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS.includes(kind);
+    return ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_LIST_KINDS.includes(
+        getOrderProjectProductionSubstatusOpenKind(project)
+    );
+}
+
+function isOrderProjectBeneficiamentoAwaitingInternalAssembly(project) {
+    return isOrderProjectBeneficiamentoEligible(project)
+        && getOrderProjectProductionSubstatusOpenKind(project) === 'ProductionAwaitingInternalAssembly';
 }
 
 function canAdvanceOrderProjectProductionSubstatus(project) {
-    return isOrderProjectBeneficiamentoEligible(project)
+    if (typeof canAccessFabricaBeneficiamento !== 'function' || !canAccessFabricaBeneficiamento()) {
+        return false;
+    }
+    return ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS.includes(
+        getOrderProjectProductionSubstatusOpenKind(project)
+    );
+}
+
+function canStartMontagemInternaFromBeneficiamento(project) {
+    return isOrderProjectBeneficiamentoAwaitingInternalAssembly(project)
         && typeof canAccessFabricaBeneficiamento === 'function'
         && canAccessFabricaBeneficiamento();
 }
@@ -922,7 +946,9 @@ window.ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = ORDER_PROJECT_INT
 window.getOrderProjectProductionSubstatusKindList = getOrderProjectProductionSubstatusKindList;
 window.getOrderProjectProductionSubstatusLabel = getOrderProjectProductionSubstatusLabel;
 window.isOrderProjectBeneficiamentoEligible = isOrderProjectBeneficiamentoEligible;
+window.isOrderProjectBeneficiamentoAwaitingInternalAssembly = isOrderProjectBeneficiamentoAwaitingInternalAssembly;
 window.canAdvanceOrderProjectProductionSubstatus = canAdvanceOrderProjectProductionSubstatus;
+window.canStartMontagemInternaFromBeneficiamento = canStartMontagemInternaFromBeneficiamento;
 window.fetchOpenProductionSubstatusByProjectIds = fetchOpenProductionSubstatusByProjectIds;
 window.ensureOrderProjectProductionSubstatusStarted = ensureOrderProjectProductionSubstatusStarted;
 window.advanceOrderProjectProductionSubstatus = advanceOrderProjectProductionSubstatus;

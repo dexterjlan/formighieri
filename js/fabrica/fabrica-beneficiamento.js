@@ -119,12 +119,57 @@ async function fetchFabricaBeneficiamentoEligibleProjects() {
     );
 }
 
+function renderFabricaBeneficiamentoPrimaryAction(project, { fullWidthClass = 'w-full' } = {}) {
+    const projectId = Number(project.id);
+    const canStartMontagem = typeof canStartMontagemInternaFromBeneficiamento === 'function'
+        && canStartMontagemInternaFromBeneficiamento(project);
+    const canAdvance = typeof canAdvanceOrderProjectProductionSubstatus === 'function'
+        && canAdvanceOrderProjectProductionSubstatus(project);
+
+    if (canStartMontagem) {
+        return `
+            <button type="button"
+                class="fabrica-beneficiamento-start-montagem-btn mt-3 ${fullWidthClass} text-sm bg-orange-600 text-white px-4 py-3 rounded-xl font-bold min-h-[44px] touch-manipulation"
+                data-project-id="${projectId}"
+                data-project-name="${escapeHtml(project.name || '')}">
+                Iniciar Mont. Int.
+            </button>
+        `;
+    }
+    if (canAdvance) {
+        return `
+            <button type="button"
+                class="fabrica-beneficiamento-advance-btn mt-3 ${fullWidthClass} text-sm bg-slate-900 text-white px-4 py-3 rounded-xl font-bold min-h-[44px] touch-manipulation"
+                data-project-id="${projectId}">
+                Avançar SubStatus
+            </button>
+        `;
+    }
+    return '';
+}
+
+function bindFabricaBeneficiamentoProjectActions(container) {
+    if (!container) return;
+    container.querySelectorAll('.fabrica-beneficiamento-advance-btn').forEach(button => {
+        button.addEventListener('click', () => {
+            void handleFabricaBeneficiamentoAdvance(button.dataset.projectId);
+        });
+    });
+    container.querySelectorAll('.fabrica-beneficiamento-start-montagem-btn').forEach(button => {
+        button.addEventListener('click', () => {
+            void handleFabricaBeneficiamentoStartMontagemInt(
+                button.dataset.projectId,
+                button.dataset.projectName || ''
+            );
+        });
+    });
+}
+
 function renderFabricaBeneficiamentoProjectRow(project) {
     const substatusLabel = typeof getOrderProjectProductionSubstatusLabel === 'function'
         ? getOrderProjectProductionSubstatusLabel(project.productionSubstatusKind || project.productionSubstatusOpen?.kind)
         : '—';
-    const canAdvance = typeof canAdvanceOrderProjectProductionSubstatus === 'function'
-        && canAdvanceOrderProjectProductionSubstatus(project);
+    const actionHtml = renderFabricaBeneficiamentoPrimaryAction(project);
 
     return `
         <article class="fabrica-beneficiamento-project rounded-xl border border-slate-200 bg-white p-3 shadow-sm"
@@ -141,13 +186,7 @@ function renderFabricaBeneficiamentoProjectRow(project) {
                     ${escapeHtml(substatusLabel)}
                 </span>
             </div>
-            ${canAdvance ? `
-                <button type="button"
-                    class="fabrica-beneficiamento-advance-btn mt-3 w-full text-sm bg-slate-900 text-white px-4 py-3 rounded-xl font-bold min-h-[44px] touch-manipulation"
-                    data-project-id="${Number(project.id)}">
-                    Avançar SubStatus
-                </button>
-            ` : ''}
+            ${actionHtml}
         </article>
     `;
 }
@@ -157,8 +196,7 @@ function renderFabricaBeneficiamentoScanResult(project) {
     const substatusLabel = typeof getOrderProjectProductionSubstatusLabel === 'function'
         ? getOrderProjectProductionSubstatusLabel(project.productionSubstatusKind || project.productionSubstatusOpen?.kind)
         : '—';
-    const canAdvance = typeof canAdvanceOrderProjectProductionSubstatus === 'function'
-        && canAdvanceOrderProjectProductionSubstatus(project);
+    const actionHtml = renderFabricaBeneficiamentoPrimaryAction(project, { fullWidthClass: 'w-full min-h-[48px]' });
 
     return `
         <div class="fabrica-beneficiamento-scan-result rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
@@ -171,14 +209,7 @@ function renderFabricaBeneficiamentoScanResult(project) {
             <p class="text-xs text-slate-600">
                 Substatus: <strong>${escapeHtml(substatusLabel)}</strong>
             </p>
-            ${canAdvance ? `
-                <button type="button"
-                    id="fabrica-beneficiamento-scan-advance"
-                    class="w-full text-sm bg-slate-900 text-white px-4 py-3 rounded-xl font-bold min-h-[48px] touch-manipulation"
-                    data-project-id="${Number(project.id)}">
-                    Avançar SubStatus
-                </button>
-            ` : '<p class="text-xs text-amber-800">Projeto fora da etapa desta tela.</p>'}
+            ${actionHtml || '<p class="text-xs text-amber-800">Projeto fora da etapa desta tela.</p>'}
         </div>
     `;
 }
@@ -245,7 +276,7 @@ function renderFabricaBeneficiamentoPanel(mount, ordersGrouped) {
         <header class="mb-4">
             <h1 class="text-lg font-bold text-slate-900">Beneficiamento</h1>
             <p class="text-xs text-slate-500 mt-1">
-                Projetos em Em Produção com substatus Ag. Material ou Beneficiamento.
+                Projetos em Em Produção com substatus Ag. Material, Beneficiamento ou Ag. Mont. Int.
                 <span class="text-slate-700 font-medium">${count} projeto(s)</span>
             </p>
         </header>
@@ -306,7 +337,7 @@ async function resolveFabricaBeneficiamentoProjectByCode(rawCode) {
     }
 
     if (!isOrderProjectBeneficiamentoEligible(project)) {
-        throw new Error('Projeto fora de Em Produção (Ag. Material / Beneficiamento).');
+        throw new Error('Projeto fora de Em Produção (Ag. Material, Beneficiamento ou Ag. Mont. Int.).');
     }
 
     return project;
@@ -317,8 +348,19 @@ function showFabricaBeneficiamentoDesktopResult(project) {
     if (!wrap) return;
     wrap.classList.remove('hidden');
     wrap.innerHTML = renderFabricaBeneficiamentoScanResult(project);
-    wrap.querySelector('#fabrica-beneficiamento-scan-advance')
-        ?.addEventListener('click', () => void handleFabricaBeneficiamentoAdvance(project.id));
+    bindFabricaBeneficiamentoProjectActions(wrap);
+}
+
+async function handleFabricaBeneficiamentoStartMontagemInt(projectId, projectName = '') {
+    const id = Number(projectId);
+    if (!id) return;
+    const fromList = fabricaBeneficiamentoEligibleProjects.find(item => Number(item.id) === id);
+    const name = projectName?.trim() || fromList?.name || '';
+    if (typeof openOrderProjectMontagemInicioModal !== 'function') {
+        alertAppDialog('Módulo de montagem interna indisponível.');
+        return;
+    }
+    await openOrderProjectMontagemInicioModal(id, name);
 }
 
 async function handleFabricaBeneficiamentoAdvance(projectId) {
@@ -390,8 +432,7 @@ async function openFabricaBeneficiamentoScanner() {
                     const wrap = document.getElementById('fabrica-beneficiamento-scan-result-wrap');
                     if (wrap) {
                         wrap.innerHTML = renderFabricaBeneficiamentoScanResult(project);
-                        wrap.querySelector('#fabrica-beneficiamento-scan-advance')
-                            ?.addEventListener('click', () => void handleFabricaBeneficiamentoAdvance(project.id));
+                        bindFabricaBeneficiamentoProjectActions(wrap);
                     }
                 } catch (error) {
                     const feedback = document.getElementById('fabrica-beneficiamento-scan-feedback');
@@ -435,11 +476,7 @@ function bindFabricaBeneficiamentoEvents(mount) {
         void openFabricaBeneficiamentoScanner();
     });
 
-    mount.querySelectorAll('.fabrica-beneficiamento-advance-btn').forEach(button => {
-        button.addEventListener('click', () => {
-            void handleFabricaBeneficiamentoAdvance(button.dataset.projectId);
-        });
-    });
+    bindFabricaBeneficiamentoProjectActions(mount);
 }
 
 window.loadFabricaBeneficiamento = loadFabricaBeneficiamento;
