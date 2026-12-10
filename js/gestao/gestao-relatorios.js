@@ -1,4 +1,10 @@
 const GESTAO_RELATORIO_PEDIDOS_PENDENTES_END = 'Montagem Interna';
+/** Faixas de OrderProjectStatus.sortOrder para totais em Pedidos Pendentes. */
+const GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS = [
+    { key: 'pendente', label: 'Pendente', min: 1, max: 8, color: '#94a3b8' },
+    { key: 'projeto', label: 'Projeto/Ag. Aprovação', min: 9, max: 12, color: '#6366f1' },
+    { key: 'fabrica', label: 'Fábrica', min: 13, max: 19, color: '#f59e0b' }
+];
 const GESTAO_RELATORIO_EXPEDICAO_STATUS = 'Expedição';
 const GESTAO_RELATORIO_STATUS_CHART_EXCLUDED = ['Expedição', 'Entregue'];
 
@@ -314,6 +320,334 @@ function getGestaoRelatorioPedidosPendentesMaxSort(statuses) {
     return endStatus?.sortOrder != null ? Number(endStatus.sortOrder) : null;
 }
 
+function getGestaoRelatorioPedidosPendentesStageKey(project, statusById, maxPendingSort = null) {
+    const sortOrder = getGestaoRelatorioStatusSortOrder(project, statusById);
+    if (!Number.isFinite(sortOrder) || sortOrder === 9999) return null;
+
+    const bucket = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.find(item =>
+        sortOrder >= item.min && sortOrder <= item.max
+    );
+    if (bucket) return bucket.key;
+
+    // Status até Montagem Interna com sortOrder > 19 entram no bucket Fábrica.
+    if (sortOrder >= 13 && maxPendingSort != null && sortOrder <= maxPendingSort) {
+        return 'fabrica';
+    }
+
+    return null;
+}
+
+function computeGestaoRelatorioPedidosPendentesStageTotals(projects, statuses, options = {}) {
+    const maxPendingSort = getGestaoRelatorioPedidosPendentesMaxSort(statuses);
+    const projectsById = options.projectsById || buildGestaoRelatorioProjectsById(projects);
+
+    if (typeof computeGestaoProductionPathStageSaleTotals === 'function') {
+        return computeGestaoProductionPathStageSaleTotals(
+            projects,
+            statuses,
+            GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS,
+            {
+                projectsById,
+                maxPendingSort,
+                excludeStatusNames: ['Expedição', 'Entregue'],
+                overflowBucketKey: 'fabrica'
+            }
+        );
+    }
+
+    const statusById = Object.fromEntries((statuses || []).map(status => [status.id, status]));
+    const stageValues = Object.fromEntries(
+        GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.map(bucket => [bucket.key, 0])
+    );
+
+    (projects || []).forEach(project => {
+        const stageKey = getGestaoRelatorioPedidosPendentesStageKey(project, statusById, maxPendingSort);
+        if (!stageKey) return;
+
+        const value = typeof getProjectEffectiveSaleValue === 'function'
+            ? getProjectEffectiveSaleValue(project)
+            : Number(project.saleValue);
+        if (!Number.isFinite(value)) return;
+        stageValues[stageKey] += value;
+    });
+
+    const totalSaleValue = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.reduce(
+        (sum, bucket) => sum + (stageValues[bucket.key] || 0),
+        0
+    );
+
+    return { stageValues, totalSaleValue };
+}
+
+const GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL = 'all';
+
+let gestaoRelatorioPedidosPendentesUiState = null;
+
+function getGestaoRelatorioPedidosPendentesProjectStageBucketKey(project, statuses, projectsById = {}) {
+    const maxPendingSort = getGestaoRelatorioPedidosPendentesMaxSort(statuses);
+    const statusById = Object.fromEntries((statuses || []).map(status => [status.id, status]));
+
+    if (typeof getGestaoPerformanceReferenceProject === 'function'
+        && typeof getGestaoPerformanceProjectStatusSortOrder === 'function') {
+        const referenceProject = getGestaoPerformanceReferenceProject(project, projectsById);
+        const sortOrder = getGestaoPerformanceProjectStatusSortOrder(referenceProject, statusById, statuses);
+        if (!Number.isFinite(sortOrder)) return null;
+
+        const bucket = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.find(item =>
+            sortOrder >= item.min && sortOrder <= item.max
+        );
+        if (bucket) return bucket.key;
+
+        if (maxPendingSort != null && sortOrder > 19 && sortOrder <= maxPendingSort) {
+            return 'fabrica';
+        }
+
+        return null;
+    }
+
+    return getGestaoRelatorioPedidosPendentesStageKey(project, statusById, maxPendingSort);
+}
+
+function projectMatchesGestaoRelatorioPedidosPendentesStageFilter(
+    project,
+    stageFilterKey,
+    statuses,
+    projectsById = {}
+) {
+    if (!stageFilterKey || stageFilterKey === GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL) {
+        return true;
+    }
+
+    return getGestaoRelatorioPedidosPendentesProjectStageBucketKey(project, statuses, projectsById) === stageFilterKey;
+}
+
+function filterGestaoRelatorioPedidosPendentesProjectTreeByStage(
+    projectTree,
+    stageFilterKey,
+    statuses,
+    projectsById = {}
+) {
+    if (!stageFilterKey || stageFilterKey === GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL) {
+        return projectTree || [];
+    }
+
+    return (projectTree || [])
+        .map(entry => {
+            const parentMatches = entry.parentPending
+                && projectMatchesGestaoRelatorioPedidosPendentesStageFilter(
+                    entry.project,
+                    stageFilterKey,
+                    statuses,
+                    projectsById
+                );
+            const filteredChildren = (entry.children || []).filter(child =>
+                projectMatchesGestaoRelatorioPedidosPendentesStageFilter(
+                    child,
+                    stageFilterKey,
+                    statuses,
+                    projectsById
+                )
+            );
+
+            if (!parentMatches && !filteredChildren.length) return null;
+
+            return {
+                ...entry,
+                parentPending: parentMatches,
+                children: filteredChildren
+            };
+        })
+        .filter(Boolean);
+}
+
+function filterGestaoRelatorioPedidosPendentesGroupsByStage(groups, stageFilterKey, statuses, projectsById = {}) {
+    if (!stageFilterKey || stageFilterKey === GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL) {
+        return groups || [];
+    }
+
+    return (groups || [])
+        .map(monthGroup => {
+            const clients = (monthGroup.clients || [])
+                .map(clientGroup => {
+                    const orders = (clientGroup.orders || [])
+                        .map(orderGroup => {
+                            const projectTree = filterGestaoRelatorioPedidosPendentesProjectTreeByStage(
+                                orderGroup.projectTree,
+                                stageFilterKey,
+                                statuses,
+                                projectsById
+                            );
+                            if (!projectTree.length) return null;
+
+                            return {
+                                ...orderGroup,
+                                projectTree,
+                                projectCount: countGestaoRelatorioPedidosPendentesOrderProjects(projectTree),
+                                totalSaleValue: sumGestaoRelatorioPedidosPendentesProjectTreeSaleValues(projectTree)
+                            };
+                        })
+                        .filter(Boolean);
+
+                    if (!orders.length) return null;
+
+                    return {
+                        ...clientGroup,
+                        orders,
+                        orderCount: orders.length,
+                        projectCount: orders.reduce((sum, order) => sum + order.projectCount, 0),
+                        totalSaleValue: orders.reduce((sum, order) => sum + order.totalSaleValue, 0)
+                    };
+                })
+                .filter(Boolean);
+
+            if (!clients.length) return null;
+
+            const flatOrders = clients.flatMap(client => client.orders);
+
+            return {
+                ...monthGroup,
+                clients,
+                orderCount: flatOrders.length,
+                projectCount: flatOrders.reduce((sum, order) => sum + order.projectCount, 0),
+                totalSaleValue: flatOrders.reduce((sum, order) => sum + order.totalSaleValue, 0)
+            };
+        })
+        .filter(Boolean);
+}
+
+function renderGestaoRelatorioPedidosPendentesStageFilterButton(className, stageFilterKey, activeFilterKey, contentHtml) {
+    const isActive = stageFilterKey === activeFilterKey;
+    const activeClass = isActive
+        ? 'ring-2 ring-indigo-400 border-indigo-300 bg-indigo-50/80'
+        : 'border-slate-200 bg-white hover:bg-slate-50';
+
+    return `
+        <button type="button"
+            class="gestao-relatorio-pedidos-pendentes-stage-filter text-left ${className} ${activeClass} border rounded-lg px-2 py-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            data-stage-filter="${escapeHtml(stageFilterKey)}"
+            aria-pressed="${isActive ? 'true' : 'false'}">
+            ${contentHtml}
+        </button>
+    `;
+}
+
+function getGestaoRelatorioPedidosPendentesActiveFilterLabel(activeFilterKey) {
+    if (!activeFilterKey || activeFilterKey === GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL) {
+        return null;
+    }
+
+    const bucket = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.find(item => item.key === activeFilterKey);
+    return bucket?.label || null;
+}
+
+function updateGestaoRelatorioPedidosPendentesFilterHint(activeFilterKey) {
+    const hintEl = document.getElementById('gestao-relatorio-pedidos-pendentes-filter-hint');
+    if (!hintEl) return;
+
+    const label = getGestaoRelatorioPedidosPendentesActiveFilterLabel(activeFilterKey);
+    if (!label) {
+        hintEl.classList.add('hidden');
+        hintEl.textContent = '';
+        return;
+    }
+
+    hintEl.classList.remove('hidden');
+    hintEl.innerHTML = `
+        <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Filtro:</span>
+        <span class="text-xs font-bold text-indigo-800">${escapeHtml(label)}</span>
+    `;
+}
+
+function renderGestaoRelatorioPedidosPendentesStageTotalsHtml(
+    stageTotals,
+    activeFilterKey = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL
+) {
+    if (!stageTotals) return '';
+
+    const bucketButtons = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.map(bucket => {
+        const value = stageTotals.stageValues?.[bucket.key] || 0;
+        const valueLabel = formatGestaoRelatorioSaleValue(value);
+        return renderGestaoRelatorioPedidosPendentesStageFilterButton(
+            'min-w-0 flex-1',
+            bucket.key,
+            activeFilterKey,
+            `
+                <span class="flex items-center gap-1.5 text-[10px] font-semibold text-slate-700 min-w-0">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background:${bucket.color}"></span>
+                    <span class="truncate">${escapeHtml(bucket.label)}</span>
+                </span>
+                <span class="block text-[11px] font-bold text-slate-900 mt-1 tabular-nums">${escapeHtml(valueLabel)}</span>
+            `
+        );
+    }).join('');
+
+    const totalLabel = formatGestaoRelatorioSaleValue(stageTotals.totalSaleValue || 0);
+
+    return `
+        <div id="gestao-relatorio-pedidos-pendentes-stage-filters"
+            class="flex flex-col items-stretch gap-1.5 w-full sm:min-w-[22rem] sm:max-w-[28rem] shrink-0">
+            <div class="grid grid-cols-3 gap-1.5 w-full">${bucketButtons}</div>
+            ${renderGestaoRelatorioPedidosPendentesStageFilterButton(
+                'w-full text-center',
+                GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL,
+                activeFilterKey,
+                `<span class="text-xs font-bold text-indigo-700">Total: ${escapeHtml(totalLabel)}</span>`
+            )}
+        </div>
+    `;
+}
+
+function bindGestaoRelatorioPedidosPendentesStageFilters() {
+    const container = document.getElementById('gestao-relatorio-pedidos-pendentes-stage-filters');
+    if (!container) return;
+
+    container.querySelectorAll('.gestao-relatorio-pedidos-pendentes-stage-filter').forEach(button => {
+        button.addEventListener('click', () => {
+            const stageFilterKey = button.dataset.stageFilter || GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL;
+            refreshGestaoRelatorioPedidosPendentesList(stageFilterKey);
+        });
+    });
+}
+
+function refreshGestaoRelatorioPedidosPendentesList(stageFilterKey) {
+    const state = gestaoRelatorioPedidosPendentesUiState;
+    if (!state) return;
+
+    const activeKey = stageFilterKey || GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL;
+    state.stageFilterKey = activeKey;
+
+    const projectsById = state.pedidosPendentesContext?.projectsById
+        || buildGestaoRelatorioProjectsById(state.allProjects);
+    const filteredGroups = filterGestaoRelatorioPedidosPendentesGroupsByStage(
+        state.pedidosPendentesGroups,
+        activeKey,
+        state.statuses,
+        projectsById
+    );
+
+    const filtersHost = document.getElementById('gestao-relatorio-pedidos-pendentes-stage-filters');
+    if (filtersHost && state.stageTotals) {
+        filtersHost.outerHTML = renderGestaoRelatorioPedidosPendentesStageTotalsHtml(state.stageTotals, activeKey);
+        bindGestaoRelatorioPedidosPendentesStageFilters();
+    }
+
+    const groupsEl = document.getElementById('gestao-relatorio-pedidos-pendentes-groups');
+    if (!groupsEl) return;
+
+    const activeBucket = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS.find(bucket => bucket.key === activeKey);
+    const stageEmptyMessage = activeBucket
+        ? `Nenhum projeto em ${activeBucket.label}.`
+        : 'Nenhum projeto nesta etapa.';
+
+    updateGestaoRelatorioPedidosPendentesFilterHint(activeKey);
+
+    groupsEl.innerHTML = renderGestaoRelatorioPedidosPendentesGroups(filteredGroups, {
+        stageFilterKey: activeKey,
+        stageEmptyMessage
+    });
+    bindCollapsibleListCardToggles(groupsEl, { defaultCollapsed: true });
+}
+
 function filterGestaoRelatorioPedidosPendentesProjects(projects, statuses) {
     const maxSort = getGestaoRelatorioPedidosPendentesMaxSort(statuses);
     if (maxSort == null) return [];
@@ -321,6 +655,8 @@ function filterGestaoRelatorioPedidosPendentesProjects(projects, statuses) {
     const statusById = Object.fromEntries(statuses.map(status => [status.id, status]));
 
     return projects.filter(project => {
+        const statusName = getGestaoRelatorioStatusName(project);
+        if (statusName === 'Entregue' || statusName === 'Expedição') return false;
         const sortOrder = getGestaoRelatorioStatusSortOrder(project, statusById);
         return sortOrder <= maxSort;
     });
@@ -676,13 +1012,6 @@ function groupGestaoRelatorioPedidosPendentesByMonthAndClient(projects, context 
                                     replacedProjects: orderReplacedProjects
                                 }
                             );
-                            const valueProjects = [
-                                ...orderGroup.projects,
-                                ...(orderGroup.complementarProjects || []),
-                                ...(options.attachReplacedUnderReplacementOrder
-                                    ? orderReplacedProjects
-                                    : (orderGroup.replacedProjects || []))
-                            ];
                             const countOptions = {
                                 ...(options.scheduleRootProjectIds
                                     ? { scheduleRootProjectIds: options.scheduleRootProjectIds }
@@ -694,9 +1023,7 @@ function groupGestaoRelatorioPedidosPendentesByMonthAndClient(projects, context 
                                     }
                                     : {})
                             };
-                            const totalSaleValue = options.attachReplacedUnderReplacementOrder
-                                ? sumGestaoRelatorioPedidosPendentesProjectTreeSaleValues(projectTree)
-                                : sumGestaoRelatorioSaleValues(valueProjects);
+                            const totalSaleValue = sumGestaoRelatorioPedidosPendentesProjectTreeSaleValues(projectTree);
 
                             return {
                                 ...orderGroup,
@@ -888,9 +1215,17 @@ function renderGestaoRelatorioPedidosPendentesClientGroup(clientGroup, options =
 }
 
 function renderGestaoRelatorioPedidosPendentesGroups(groups, options = {}) {
-    const emptyMonthLabel = options.emptyMonthLabel || 'Sem data de entrega do pedido';
+    const defaultEmptyMonthLabel = 'Sem data de entrega do pedido';
+    const emptyMonthLabel = options.emptyMonthLabel === undefined
+        ? defaultEmptyMonthLabel
+        : options.emptyMonthLabel;
     if (!groups.length) {
-        return '<p class="text-xs text-slate-400 text-center py-4">Nenhum pedido pendente encontrado.</p>';
+        const hasStageFilter = options.stageFilterKey
+            && options.stageFilterKey !== GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL;
+        const message = hasStageFilter
+            ? (options.stageEmptyMessage || 'Nenhum projeto nesta etapa.')
+            : 'Nenhum pedido pendente encontrado.';
+        return `<p class="text-xs text-slate-400 text-center py-4">${escapeHtml(message)}</p>`;
     }
 
     return groups.map(monthGroup => {
@@ -1361,15 +1696,32 @@ function renderGestaoRelatoriosPanel(projects, statuses, pedidosPendentesContext
     const pedidosPendentesGroupOptions = {
         includeOrderProjectAggregators: true,
         countAggregatorScheduleUnits: true,
-        projectsForUnitCount: allProjects
+        projectsForUnitCount: allProjects,
+        attachReplacedUnderReplacementOrder: true,
+        sortByDeliveryDate: true
     };
     const pedidosPendentesGroups = groupGestaoRelatorioPedidosPendentesByMonthAndClient(
         pedidosPendentesProjects,
         pedidosPendentesContext,
         pedidosPendentesGroupOptions
     );
-    const pedidosPendentesGrandTotal = pedidosPendentesGroups.reduce((sum, group) => sum + group.totalSaleValue, 0);
-    const pedidosPendentesGrandTotalLabel = formatGestaoRelatorioSaleValue(pedidosPendentesGrandTotal);
+    const pedidosPendentesStageTotals = computeGestaoRelatorioPedidosPendentesStageTotals(
+        allProjects,
+        statuses,
+        { projectsById: buildGestaoRelatorioProjectsById(allProjects) }
+    );
+    gestaoRelatorioPedidosPendentesUiState = {
+        allProjects,
+        statuses: statuses || [],
+        pedidosPendentesContext,
+        pedidosPendentesGroups,
+        stageTotals: pedidosPendentesStageTotals,
+        stageFilterKey: GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL
+    };
+    const pedidosPendentesStageTotalsHtml = renderGestaoRelatorioPedidosPendentesStageTotalsHtml(
+        pedidosPendentesStageTotals,
+        GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_FILTER_ALL
+    );
     const projectsById = buildGestaoRelatorioProjectsById(allProjects);
     const fechamentoRoots = allProjects.filter(project =>
         isGestaoRelatorioFechamentoProducaoRootProject(project, statuses)
@@ -1398,12 +1750,12 @@ function renderGestaoRelatoriosPanel(projects, statuses, pedidosPendentesContext
             <div class="px-4 py-3 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h4 class="text-sm font-bold text-slate-900">Pedidos Pendentes</h4>
-                    <p class="text-xs text-slate-400 mt-0.5">Projetos em todos os status até ${escapeHtml(GESTAO_RELATORIO_PEDIDOS_PENDENTES_END)}, agrupados pelo mês de entrega (fase do pedido ou data do cliente) e, dentro de cada mês, por cliente. Complementares aparecem como filhos do pai e não entram na contagem, mas seu valor compõe o total. Agrupadores substituem os ambientes vinculados: a contagem usa a quantidade de filhos e o valor é a soma deles.</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Projetos em todos os status até ${escapeHtml(GESTAO_RELATORIO_PEDIDOS_PENDENTES_END)}, agrupados pelo mês de entrega (fase do pedido ou data do cliente) e, dentro de cada mês, por cliente. Complementares aparecem como filhos do pai e não entram na contagem, mas seu valor compõe o total. Agrupadores substituem os ambientes vinculados: a contagem usa a quantidade de filhos e o valor é a soma deles. Clique em Pendente, Projeto/Ag. Aprovação, Fábrica ou Total para filtrar a lista (complementares seguem o status do pai).</p>
                 </div>
-                <span class="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-lg">
-                    Total: ${escapeHtml(pedidosPendentesGrandTotalLabel)}
-                </span>
+                ${pedidosPendentesStageTotalsHtml}
             </div>
+            <div id="gestao-relatorio-pedidos-pendentes-filter-hint"
+                class="hidden px-4 pt-3 flex items-center gap-2 border-b border-slate-100 bg-indigo-50/30"></div>
             <div id="gestao-relatorio-pedidos-pendentes-groups" class="p-3 space-y-2">
                 ${renderGestaoRelatorioPedidosPendentesGroups(pedidosPendentesGroups)}
             </div>
@@ -1425,6 +1777,7 @@ function renderGestaoRelatoriosPanel(projects, statuses, pedidosPendentesContext
         </section>
     `;
 
+    bindGestaoRelatorioPedidosPendentesStageFilters();
     bindCollapsibleListCardToggles(document.getElementById('gestao-relatorio-pedidos-pendentes-groups'), { defaultCollapsed: true });
     bindCollapsibleListCardToggles(document.getElementById('gestao-relatorio-fechamento-groups'), { defaultCollapsed: true });
 }
@@ -1484,6 +1837,9 @@ function bindGestaoRelatoriosEvents() {
 }
 
 window.filterGestaoRelatorioPedidosPendentesProjects = filterGestaoRelatorioPedidosPendentesProjects;
+window.GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS = GESTAO_RELATORIO_PEDIDOS_PENDENTES_STAGE_BUCKETS;
+window.computeGestaoRelatorioPedidosPendentesStageTotals = computeGestaoRelatorioPedidosPendentesStageTotals;
+window.getGestaoRelatorioPedidosPendentesStageKey = getGestaoRelatorioPedidosPendentesStageKey;
 window.filterGestaoRelatorioOrderProjects = filterGestaoRelatorioOrderProjects;
 window.buildGestaoRelatorioProjectsById = buildGestaoRelatorioProjectsById;
 window.groupGestaoRelatorioPedidosPendentesByMonthAndClient = groupGestaoRelatorioPedidosPendentesByMonthAndClient;

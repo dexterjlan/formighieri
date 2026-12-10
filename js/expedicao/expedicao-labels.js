@@ -66,6 +66,38 @@ function sortExpeditionVolumesForPrint(volumes) {
     });
 }
 
+function formatExpeditionPrintItemVolumeSuffix(item) {
+    const count = Number(item?.volumeCount) || 0;
+    if (count > 0) return `(${count} vol.)`;
+    if (String(item?.entityType) === 'Pickup') return '(coleta)';
+    if (String(item?.entityType) === 'Fueling') return '(abastecimento)';
+    return '';
+}
+
+function buildExpeditionPrintDriverSummaryFromRouteStops(routeStops = []) {
+    const stops = (routeStops || []).slice().sort((a, b) => {
+        const orderA = Number(a.sortOrder);
+        const orderB = Number(b.sortOrder);
+        return orderA - orderB;
+    }).map(stop => ({
+        sortOrder: Number(stop.sortOrder) || 0,
+        addr: stop.addrSnapshot || stop.addr || {},
+        clientNamesLabel: stop.clientNamesLabel || '',
+        items: (stop.items || []).map(item => ({
+            stopItemId: Number(item.id),
+            entityType: item.entityType || '',
+            entityLabel: item.entityLabel || '',
+            volumeCount: Number(item.volumeCount) || 0
+        }))
+    }));
+
+    return {
+        stops,
+        totalStops: stops.length,
+        totalVolumes: 0
+    };
+}
+
 function buildExpeditionPrintDriverSummary(volumes, route) {
     const sortedVolumes = sortExpeditionVolumesForPrint(volumes);
     const stopsMap = new Map();
@@ -146,16 +178,21 @@ function renderExpeditionDriverSummaryHtml(route, summary) {
             const typeLabel = typeof getExpeditionEntityTypeLabel === 'function'
                 ? getExpeditionEntityTypeLabel(item.entityType)
                 : item.entityType;
+            const volSuffix = formatExpeditionPrintItemVolumeSuffix(item);
             return `<li>
                 <span class="item-type">${escapeHtml(typeLabel)}</span> —
                 ${escapeHtml(item.entityLabel || '')}
-                <span class="item-vol">(${item.volumeCount} vol.)</span>
+                ${volSuffix ? `<span class="item-vol">${escapeHtml(volSuffix)}</span>` : ''}
             </li>`;
         }).join('');
 
+        const clientSuffix = stop.clientNamesLabel
+            ? ` — ${escapeHtml(stop.clientNamesLabel)}`
+            : '';
+
         return `
             <article class="stop-block">
-                <h3>Parada ${index + 1}</h3>
+                <h3>Parada ${index + 1}${clientSuffix}</h3>
                 <p class="stop-addr">${addrText || '—'}</p>
                 <ul class="stop-items">${itemsHtml || '<li>Sem itens</li>'}</ul>
             </article>
@@ -280,13 +317,27 @@ function printExpeditionVolumeLabels(route, volumes, options = {}) {
         ? filterExpeditionVolumesForRouteLabels(allVolumes)
         : allVolumes.filter(vol => String(vol.stopItem?.entityType) === 'OrderProject');
 
-    if (!allVolumes.length) {
-        alertAppDialog('Nenhum volume para imprimir.');
+    const volumeSummary = allVolumes.length
+        ? buildExpeditionPrintDriverSummary(allVolumes, route)
+        : { sortedVolumes: [], stops: [], totalStops: 0, totalVolumes: 0 };
+    const routeStopsSummary = options.routeStops?.length
+        ? buildExpeditionPrintDriverSummaryFromRouteStops(options.routeStops)
+        : null;
+    const summary = routeStopsSummary
+        ? {
+            ...volumeSummary,
+            stops: routeStopsSummary.stops,
+            totalStops: routeStopsSummary.totalStops,
+            totalVolumes: volumeSummary.totalVolumes
+        }
+        : volumeSummary;
+
+    const hasDriverSheet = summary.stops?.some(stop => stop.items?.length);
+    if (!allVolumes.length && !hasDriverSheet) {
+        alertAppDialog('Nenhum item na rota para imprimir.');
         if (printWindow && !printWindow.closed) printWindow.close();
         return;
     }
-
-    const summary = buildExpeditionPrintDriverSummary(allVolumes, route);
     const routeDate = route?.routeDate && typeof formatDate === 'function'
         ? formatDate(route.routeDate)
         : '';

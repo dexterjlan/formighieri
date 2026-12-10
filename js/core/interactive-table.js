@@ -200,10 +200,58 @@ function compareInteractiveTableValues(left, right, column, direction) {
     });
 }
 
+function isInteractiveTableColumnMultiSelectFilter(column) {
+    return column?.filterType === 'multiSelect';
+}
+
+function parseInteractiveTableMultiSelectFilter(raw) {
+    if (raw == null || raw === '') return [];
+    if (Array.isArray(raw)) return raw.map(value => String(value)).filter(Boolean);
+    try {
+        const parsed = JSON.parse(String(raw));
+        if (Array.isArray(parsed)) return parsed.map(value => String(value)).filter(Boolean);
+    } catch (_) {
+        /* legado: valores separados por | */
+    }
+    return String(raw).split('|').map(value => value.trim()).filter(Boolean);
+}
+
+function serializeInteractiveTableMultiSelectFilter(values = []) {
+    const list = (values || []).map(value => String(value)).filter(Boolean);
+    return list.length ? JSON.stringify(list) : '';
+}
+
+function rowMatchesInteractiveTableMultiSelectFilter(row, column, selectedValues = []) {
+    if (!selectedValues.length) return true;
+
+    const selected = new Set(selectedValues.map(value => normalizeInteractiveTableSearch(value)));
+    const matchValues = typeof column.filterMatchValue === 'function'
+        ? [column.filterMatchValue(row)]
+        : [getInteractiveTableCellValue(row, column)];
+
+    return matchValues.some(value => {
+        if (value == null || value === '') return false;
+        return selected.has(normalizeInteractiveTableSearch(value));
+    });
+}
+
+function getInteractiveTableMultiSelectFilterSummary(selectedValues = [], placeholder = 'Status') {
+    if (!selectedValues.length) return `Filtrar ${placeholder}`;
+    if (selectedValues.length === 1) return selectedValues[0];
+    return `${selectedValues.length} selecionados`;
+}
+
 function filterInteractiveTableRows(rows, columns, filters = {}) {
     return (rows || []).filter(row => columns.every(column => {
         if (!isInteractiveTableColumnFilterable(column)) return true;
         if (isInteractiveTableColumnFilterLocked(column)) return true;
+
+        if (isInteractiveTableColumnMultiSelectFilter(column)) {
+            const selected = parseInteractiveTableMultiSelectFilter(filters[column.key]);
+            if (!selected.length) return true;
+            return rowMatchesInteractiveTableMultiSelectFilter(row, column, selected);
+        }
+
         const query = normalizeInteractiveTableSearch(filters[column.key]);
         if (!query) return true;
         return getInteractiveTableFilterValues(row, column).some(value => (
@@ -248,9 +296,14 @@ function hasInteractiveTableClearableFilters(filters = {}, columns = []) {
             .filter(column => isInteractiveTableColumnFilterLocked(column))
             .map(column => column.key)
     );
-    return Object.entries(filters).some(([key, value]) => (
-        String(value || '').trim() && !lockedKeys.has(key)
-    ));
+  return Object.entries(filters).some(([key, value]) => {
+        if (lockedKeys.has(key)) return false;
+        const column = (columns || []).find(item => item.key === key);
+        if (isInteractiveTableColumnMultiSelectFilter(column)) {
+            return parseInteractiveTableMultiSelectFilter(value).length > 0;
+        }
+        return String(value || '').trim();
+    });
 }
 
 function formatInteractiveTableCount(visibleCount, totalCount) {
@@ -350,9 +403,56 @@ function renderInteractiveTableHead(columns, state, options = {}) {
         if (!isInteractiveTableColumnFilterable(column)) {
             return `<th class="${alignClass} ${thClass}"></th>`;
         }
-        const value = escapeHtml(state.filters[column.key] || '');
-        const label = escapeHtml(column.label || '');
+
+        const label = column.label || '';
         const locked = isInteractiveTableColumnFilterLocked(column);
+
+        if (isInteractiveTableColumnMultiSelectFilter(column)) {
+            const selected = parseInteractiveTableMultiSelectFilter(state.filters[column.key]);
+            const options = Array.isArray(column.filterOptions) ? column.filterOptions : [];
+            const summary = getInteractiveTableMultiSelectFilterSummary(selected, label);
+            const optionsHtml = options.map(option => {
+                const value = String(option.value ?? option.label ?? '');
+                if (!value) return '';
+                const checked = selected.some(item => (
+                    normalizeInteractiveTableSearch(item) === normalizeInteractiveTableSearch(value)
+                ));
+                return `
+                    <label class="interactive-table-multi-filter__option">
+                        <input type="checkbox"
+                            class="interactive-table-multi-filter__checkbox"
+                            value="${escapeHtml(value)}"
+                            ${checked ? 'checked' : ''}
+                            ${locked ? 'disabled' : ''}>
+                        <span class="interactive-table-multi-filter__option-label">${escapeHtml(option.label || value)}</span>
+                    </label>
+                `;
+            }).join('');
+
+            return `<th class="${alignClass} ${thClass}">
+                <div class="interactive-table-multi-filter"
+                    data-filter-key="${escapeHtml(column.key)}"
+                    data-filter-mode="multiSelect">
+                    <button type="button"
+                        class="interactive-table-multi-filter__trigger"
+                        aria-expanded="false"
+                        aria-haspopup="listbox"
+                        ${locked ? 'disabled' : ''}
+                        title="${escapeHtml(label)}">
+                        <span class="interactive-table-multi-filter__trigger-text">${escapeHtml(summary)}</span>
+                        <span class="interactive-table-multi-filter__trigger-icon" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="interactive-table-multi-filter__panel hidden" role="group" aria-label="${escapeHtml(`Filtrar ${label}`)}">
+                        <div class="interactive-table-multi-filter__options">${optionsHtml || '<p class="interactive-table-multi-filter__empty">Sem opções</p>'}</div>
+                        <div class="interactive-table-multi-filter__actions">
+                            <button type="button" class="interactive-table-multi-filter__clear" data-action="clear-multi-filter">Limpar</button>
+                        </div>
+                    </div>
+                </div>
+            </th>`;
+        }
+
+        const value = escapeHtml(state.filters[column.key] || '');
         const inputClass = [
             'interactive-table-filter-input',
             column.filterInputClass || '',
@@ -465,13 +565,93 @@ function mountInteractiveTable(container, config = {}) {
         refreshBody();
     });
 
+    function closeInteractiveTableMultiSelectPanels(exceptRoot = null) {
+        thead?.querySelectorAll('.interactive-table-multi-filter').forEach(root => {
+            if (exceptRoot && root === exceptRoot) return;
+            root.querySelector('.interactive-table-multi-filter__panel')?.classList.add('hidden');
+            root.querySelector('.interactive-table-multi-filter__trigger')?.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    function readInteractiveTableMultiSelectFilter(root) {
+        const checkboxes = root?.querySelectorAll('.interactive-table-multi-filter__checkbox:checked') || [];
+        return [...checkboxes].map(input => String(input.value || '')).filter(Boolean);
+    }
+
+    function syncInteractiveTableMultiSelectFilterUi(root, column) {
+        if (!root || !column) return;
+        const selected = parseInteractiveTableMultiSelectFilter(state.filters[column.key]);
+        root.querySelectorAll('.interactive-table-multi-filter__checkbox').forEach(input => {
+            const value = String(input.value || '');
+            input.checked = selected.some(item => (
+                normalizeInteractiveTableSearch(item) === normalizeInteractiveTableSearch(value)
+            ));
+        });
+        const summaryEl = root.querySelector('.interactive-table-multi-filter__trigger-text');
+        if (summaryEl) {
+            summaryEl.textContent = getInteractiveTableMultiSelectFilterSummary(selected, column.label || '');
+        }
+        const hasSelection = selected.length > 0;
+        root.classList.toggle('is-active', hasSelection);
+    }
+
+    function applyInteractiveTableMultiSelectFilter(root, column) {
+        if (!root || !column || isInteractiveTableColumnFilterLocked(column)) return;
+        const selected = readInteractiveTableMultiSelectFilter(root);
+        state.filters[column.key] = serializeInteractiveTableMultiSelectFilter(selected);
+        syncInteractiveTableMultiSelectFilterUi(root, column);
+        refreshBody();
+    }
+
     thead?.addEventListener('input', event => {
         const input = event.target.closest('[data-filter-key]');
-        if (!input) return;
+        if (!input || input.dataset.filterMode === 'multiSelect') return;
         const column = columns.find(item => item.key === input.dataset.filterKey);
         if (isInteractiveTableColumnFilterLocked(column)) return;
         state.filters[input.dataset.filterKey] = input.value;
         refreshBody();
+    });
+
+    thead?.addEventListener('change', event => {
+        const checkbox = event.target.closest('.interactive-table-multi-filter__checkbox');
+        if (!checkbox) return;
+        const root = checkbox.closest('.interactive-table-multi-filter');
+        const column = columns.find(item => item.key === root?.dataset.filterKey);
+        applyInteractiveTableMultiSelectFilter(root, column);
+    });
+
+    thead?.addEventListener('click', event => {
+        const clearBtn = event.target.closest('[data-action="clear-multi-filter"]');
+        if (clearBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const root = clearBtn.closest('.interactive-table-multi-filter');
+            const column = columns.find(item => item.key === root?.dataset.filterKey);
+            if (!root || !column || isInteractiveTableColumnFilterLocked(column)) return;
+            root.querySelectorAll('.interactive-table-multi-filter__checkbox').forEach(input => {
+                input.checked = false;
+            });
+            applyInteractiveTableMultiSelectFilter(root, column);
+            return;
+        }
+
+        const trigger = event.target.closest('.interactive-table-multi-filter__trigger');
+        if (trigger) {
+            event.preventDefault();
+            event.stopPropagation();
+            const root = trigger.closest('.interactive-table-multi-filter');
+            const panel = root?.querySelector('.interactive-table-multi-filter__panel');
+            if (!panel) return;
+            const willOpen = panel.classList.contains('hidden');
+            closeInteractiveTableMultiSelectPanels(willOpen ? root : null);
+            panel.classList.toggle('hidden', !willOpen);
+            trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        }
+    });
+
+    container.addEventListener('click', event => {
+        if (event.target.closest('.interactive-table-multi-filter')) return;
+        closeInteractiveTableMultiSelectPanels();
     });
 
     clearFiltersBtn?.addEventListener('click', () => {
@@ -483,10 +663,20 @@ function mountInteractiveTable(container, config = {}) {
         state.filters = nextFilters;
         thead?.querySelectorAll('[data-filter-key]').forEach(input => {
             const column = columns.find(item => item.key === input.dataset.filterKey);
-            input.value = isInteractiveTableColumnFilterLocked(column)
-                ? getInteractiveTableLockedFilterValue(column)
-                : '';
+            if (input.matches?.('input[type="search"]')) {
+                input.value = isInteractiveTableColumnFilterLocked(column)
+                    ? getInteractiveTableLockedFilterValue(column)
+                    : '';
+            }
         });
+        thead?.querySelectorAll('.interactive-table-multi-filter').forEach(root => {
+            const column = columns.find(item => item.key === root.dataset.filterKey);
+            root.querySelectorAll('.interactive-table-multi-filter__checkbox').forEach(input => {
+                input.checked = false;
+            });
+            syncInteractiveTableMultiSelectFilterUi(root, column);
+        });
+        closeInteractiveTableMultiSelectPanels();
         refreshBody();
     });
 
@@ -494,6 +684,11 @@ function mountInteractiveTable(container, config = {}) {
         state.sorts = [];
         refreshSortIndicators();
         refreshBody();
+    });
+
+    thead?.querySelectorAll('.interactive-table-multi-filter').forEach(root => {
+        const column = columns.find(item => item.key === root.dataset.filterKey);
+        syncInteractiveTableMultiSelectFilterUi(root, column);
     });
 
     refreshBody();

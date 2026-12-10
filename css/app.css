@@ -3535,6 +3535,121 @@ body.gestao-kanban-fullscreen-active {
     cursor: not-allowed;
 }
 
+.interactive-table-multi-filter {
+    position: relative;
+    width: 100%;
+    min-width: 6.5rem;
+}
+
+.interactive-table-multi-filter__trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    width: 100%;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.5rem;
+    background: #fff;
+    color: rgb(51 65 85);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+
+.interactive-table-multi-filter__trigger:disabled {
+    cursor: not-allowed;
+    opacity: 0.7;
+}
+
+.interactive-table-multi-filter.is-active .interactive-table-multi-filter__trigger {
+    border-color: rgb(124 58 237);
+    background: rgb(245 243 255);
+    color: rgb(76 29 149);
+}
+
+.interactive-table-multi-filter__trigger-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.interactive-table-multi-filter__trigger-icon {
+    flex-shrink: 0;
+    font-size: 0.6rem;
+    opacity: 0.7;
+}
+
+.interactive-table-multi-filter__panel {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 0.25rem);
+    left: 0;
+    min-width: 100%;
+    max-width: 16rem;
+    max-height: 14rem;
+    overflow: auto;
+    padding: 0.35rem;
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.5rem;
+    background: #fff;
+    box-shadow: 0 10px 25px rgb(15 23 42 / 0.12);
+}
+
+.interactive-table-multi-filter__options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.interactive-table-multi-filter__option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.25rem 0.35rem;
+    border-radius: 0.35rem;
+    font-size: 0.6875rem;
+    color: rgb(51 65 85);
+    cursor: pointer;
+}
+
+.interactive-table-multi-filter__option:hover {
+    background: rgb(248 250 252);
+}
+
+.interactive-table-multi-filter__option-label {
+    line-height: 1.25;
+}
+
+.interactive-table-multi-filter__empty {
+    margin: 0;
+    padding: 0.35rem;
+    font-size: 0.6875rem;
+    color: rgb(148 163 184);
+}
+
+.interactive-table-multi-filter__actions {
+    margin-top: 0.35rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid rgb(241 245 249);
+}
+
+.interactive-table-multi-filter__clear {
+    font-size: 0.625rem;
+    font-weight: 600;
+    color: rgb(79 70 229);
+    background: transparent;
+    border: none;
+    padding: 0.15rem 0.25rem;
+    cursor: pointer;
+}
+
+.interactive-table-multi-filter__clear:hover {
+    text-decoration: underline;
+}
+
 /* Programações → Projetos: lista em cartões (preview mobile) */
 .programacoes-projects-mobile__preview-hint {
     display: none;

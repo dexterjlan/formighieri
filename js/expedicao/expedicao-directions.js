@@ -117,6 +117,58 @@ function parseExpeditionManualDurationMinutes(raw) {
 }
 
 /** Monta o link, abre o Google Maps e devolve URL + resumo base (km/tempo vêm do preenchimento manual). */
+async function buildExpeditionRouteMapsUrlsByRouteId(routeIds = []) {
+    const keys = [...new Set((routeIds || []).map(id => Number(id)).filter(Boolean))];
+    const result = new Map();
+    if (!keys.length) return result;
+
+    const factory = await getExpeditionFactoryAddressSnapshot();
+    if (!factory.ok) return result;
+
+    const { data: stops, error } = await supabaseClient
+        .from('ExpeditionRouteStop')
+        .select('routeId, sortOrder, addrSnapshot')
+        .in('routeId', keys)
+        .order('sortOrder', { ascending: true });
+
+    if (error) {
+        console.warn('buildExpeditionRouteMapsUrlsByRouteId:', error);
+        return result;
+    }
+
+    const byRoute = new Map();
+    (stops || []).forEach(stop => {
+        const routeId = Number(stop.routeId);
+        if (!byRoute.has(routeId)) byRoute.set(routeId, []);
+        byRoute.get(routeId).push(stop);
+    });
+
+    keys.forEach(routeId => {
+        const routeStops = byRoute.get(routeId) || [];
+        const base = buildExpeditionRouteMapsUrl(
+            routeStops.map(stop => ({ addr: stop.addrSnapshot || {} })),
+            factory.snapshot
+        );
+        if (base.ok) result.set(routeId, base.url);
+    });
+
+    return result;
+}
+
+async function resolveExpeditionRouteMapsUrlFromStops(sortedStops, fallbackUrl = null) {
+    const stops = sortedStops || [];
+    if (!stops.length) return fallbackUrl || null;
+
+    const factory = await getExpeditionFactoryAddressSnapshot();
+    if (!factory.ok) return fallbackUrl || null;
+
+    const base = buildExpeditionRouteMapsUrl(
+        stops.map(stop => ({ addr: stop.addrSnapshot || stop.addr || {} })),
+        factory.snapshot
+    );
+    return base.ok ? base.url : (fallbackUrl || null);
+}
+
 function openExpeditionRouteMapsInGoogle(stops, factorySnapshot, manualMetrics = {}) {
     const base = buildExpeditionRouteMapsUrl(stops, factorySnapshot);
     if (!base.ok) return base;
@@ -134,6 +186,8 @@ window.getExpeditionFactoryAddressSnapshot = getExpeditionFactoryAddressSnapshot
 window.buildExpeditionRouteMapsUrl = buildExpeditionRouteMapsUrl;
 window.buildGoogleMapsDirectionsUrl = buildGoogleMapsDirectionsUrl;
 window.openExpeditionRouteMapsInGoogle = openExpeditionRouteMapsInGoogle;
+window.buildExpeditionRouteMapsUrlsByRouteId = buildExpeditionRouteMapsUrlsByRouteId;
+window.resolveExpeditionRouteMapsUrlFromStops = resolveExpeditionRouteMapsUrlFromStops;
 window.mergeExpeditionRouteManualMetrics = mergeExpeditionRouteManualMetrics;
 window.formatExpeditionRouteDistanceSummary = formatExpeditionRouteDistanceSummary;
 window.parseExpeditionManualDistanceKm = parseExpeditionManualDistanceKm;

@@ -123,19 +123,35 @@ function resolveMatrixExpeditionUnloadingStopNotifyEvents(pendingBeforeScan, tot
     return events;
 }
 
-function notifyMatrixExpeditionUnloadingStopScanEvents(routeId, stopIndex, pendingBeforeScan, totalAtStop) {
+function formatMatrixExpeditionUnloadingParadaLabel(stopIndex, totalStops, clientNamesLabel) {
+    const idx = Number(stopIndex);
+    const total = Number(totalStops);
+    let head = 'Parada';
+    if (Number.isFinite(idx) && idx > 0) {
+        head = Number.isFinite(total) && total > 0
+            ? `Parada ${idx} de ${total}`
+            : `Parada ${idx}`;
+    }
+    const client = String(clientNamesLabel || '').trim();
+    return client ? `${head} — ${client}` : head;
+}
+
+function notifyMatrixExpeditionUnloadingStopScanEvents(routeId, stopIndex, pendingBeforeScan, totalAtStop, options = {}) {
     if (!NOTIFICATIONS_ENABLED) return;
 
     const events = resolveMatrixExpeditionUnloadingStopNotifyEvents(pendingBeforeScan, totalAtStop);
     if (!events.length) return;
 
-    const parada = Number(stopIndex);
-    const paradaLabel = Number.isFinite(parada) && parada > 0 ? parada : '?';
+    const paradaLabel = formatMatrixExpeditionUnloadingParadaLabel(
+        stopIndex,
+        options.totalStops,
+        options.clientNamesLabel
+    );
 
     events.forEach(eventType => {
         const headline = eventType === 'started'
-            ? `📦 Desembarque Parada ${paradaLabel} iniciado`
-            : `📦 Desembarque Parada ${paradaLabel} finalizado`;
+            ? `📦 Desembarque ${paradaLabel} iniciado`
+            : `📦 Desembarque ${paradaLabel} finalizado`;
         sendMatrixExpeditionRoutesRoomMessage(headline, routeId).catch(error => {
             console.warn('notifyMatrixExpeditionUnloadingStopScanEvents:', eventType, error);
         });
@@ -147,3 +163,4 @@ window.notifyMatrixExpeditionBoardingStarted = notifyMatrixExpeditionBoardingSta
 window.notifyMatrixExpeditionBoardingFinished = notifyMatrixExpeditionBoardingFinished;
 window.notifyMatrixExpeditionUnloadingStopScanEvents = notifyMatrixExpeditionUnloadingStopScanEvents;
 window.resolveMatrixExpeditionUnloadingStopNotifyEvents = resolveMatrixExpeditionUnloadingStopNotifyEvents;
+window.formatMatrixExpeditionUnloadingParadaLabel = formatMatrixExpeditionUnloadingParadaLabel;

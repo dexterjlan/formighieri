@@ -1492,6 +1492,87 @@ function renderExpedicaoRouteList(mount, rows) {
     refreshTable();
 }
 
+async function fetchExpeditionRouteStopsForPrint(routeId) {
+    const key = Number(routeId);
+    if (!key) return [];
+
+    const { data, error } = await supabaseClient
+        .from('ExpeditionRoute')
+        .select(`
+            stops:ExpeditionRouteStop(
+                id, sortOrder, addrSnapshot,
+                items:ExpeditionRouteStopItem(id, entityType, entityId, entityLabel, volumeCount, metadataJson)
+            )
+        `)
+        .eq('id', key)
+        .maybeSingle();
+
+    if (error) throw error;
+    const sorted = (data?.stops || []).slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    return enrichExpeditionRouteStopsWithClientNames(sorted);
+}
+
+async function enrichExpeditionRouteStopsWithClientNames(sortedStops = []) {
+    const stops = sortedStops || [];
+    const routeItems = [];
+    stops.forEach(stop => {
+        (stop.items || []).forEach(item => routeItems.push(item));
+    });
+    if (!routeItems.length) {
+        return stops.map(stop => ({ ...stop, clientNamesLabel: '' }));
+    }
+
+    const maps = await loadExpeditionRouteListOrderClientMaps(routeItems);
+    return stops.map(stop => {
+        const clientNames = new Set();
+        const orderCodes = new Set();
+        (stop.items || []).forEach(item => {
+            accumulateExpeditionRouteStopItemOrderClient(item, maps, orderCodes, clientNames);
+        });
+        return {
+            ...stop,
+            clientNamesLabel: [...clientNames].filter(Boolean).join(' · ')
+        };
+    });
+}
+
+async function enrichExpeditionUnloadingStopsWithClientNames(stops = []) {
+    const routeItems = [];
+    (stops || []).forEach(stop => {
+        (stop.pickupItems || []).forEach(item => routeItems.push(item));
+        (stop.fuelingItems || []).forEach(item => routeItems.push(item));
+        (stop.volumes || []).forEach(vol => {
+            const stopItem = vol.stopItem;
+            if (!stopItem) return;
+            routeItems.push({
+                entityType: stopItem.entityType,
+                entityId: stopItem.entityId,
+                entityLabel: stopItem.entityLabel,
+                metadataJson: stopItem.metadataJson || null
+            });
+        });
+    });
+    if (!routeItems.length) {
+        return (stops || []).map(stop => ({ ...stop, clientNamesLabel: '' }));
+    }
+
+    const maps = await loadExpeditionRouteListOrderClientMaps(routeItems);
+    return (stops || []).map(stop => {
+        const clientNames = new Set();
+        const orderCodes = new Set();
+        const accumulate = item => accumulateExpeditionRouteStopItemOrderClient(item, maps, orderCodes, clientNames);
+        (stop.pickupItems || []).forEach(accumulate);
+        (stop.fuelingItems || []).forEach(accumulate);
+        (stop.volumes || []).forEach(vol => {
+            if (vol.stopItem) accumulate(vol.stopItem);
+        });
+        return {
+            ...stop,
+            clientNamesLabel: [...clientNames].filter(Boolean).join(' · ')
+        };
+    });
+}
+
 async function printExpedicaoRouteLabelsById(routeId, printWindow = null) {
     const key = Number(routeId);
 
@@ -1513,9 +1594,13 @@ async function printExpedicaoRouteLabelsById(routeId, printWindow = null) {
         return;
     }
 
-    const volumes = await fetchExpeditionRouteVolumes(key);
+    const [volumes, routeStops] = await Promise.all([
+        fetchExpeditionRouteVolumes(key),
+        fetchExpeditionRouteStopsForPrint(key)
+    ]);
     printExpeditionVolumeLabels(route, volumes, {
         printWindow,
+        routeStops,
         onPrintDialog: () => markExpeditionRoutePrinted(key).then(() => loadExpedicaoRouteList())
     });
 }
@@ -1529,18 +1614,30 @@ function renderExpeditionRouteStopsSequenceHtml(sortedStops) {
         const addr = typeof formatExpeditionAddressOneLine === 'function'
             ? formatExpeditionAddressOneLine(stop.addrSnapshot)
             : '';
-        const stopItems = (stop.items || []).map(item => `
+        const stopItems = (stop.items || []).map(item => {
+            const volCount = Number(item.volumeCount) || 0;
+            let volSuffix = volCount > 0 ? `${volCount} vol.` : '';
+            if (!volSuffix && item.entityType === 'Pickup') volSuffix = 'coleta';
+            if (!volSuffix && item.entityType === 'Fueling') volSuffix = 'abastecimento';
+            const volHtml = volSuffix
+                ? `<span class="text-slate-400"> (${escapeHtml(volSuffix)})</span>`
+                : '';
+            return `
             <li class="expedition-route-stop-card__item text-[11px] text-slate-600">
                 <span class="font-semibold text-slate-700">${escapeHtml(getExpeditionEntityTypeLabel(item.entityType))}</span>
                 <span> — ${escapeHtml(item.entityLabel || '')}</span>
-                <span class="text-slate-400"> (${Number(item.volumeCount) || 0} vol.)</span>
+                ${volHtml}
             </li>
-        `).join('');
+        `;
+        }).join('');
+        const clientSuffix = stop.clientNamesLabel
+            ? ` — ${escapeHtml(stop.clientNamesLabel)}`
+            : '';
         return `
             <li class="expedition-route-stop-card">
                 <div class="expedition-route-stop-card__head">
                     <span class="expedition-route-stop-card__seq" aria-hidden="true">${index + 1}</span>
-                    <p class="expedition-route-stop-card__title text-xs font-bold text-slate-900">Parada ${index + 1}</p>
+                    <p class="expedition-route-stop-card__title text-xs font-bold text-slate-900">Parada ${index + 1}${clientSuffix}</p>
                 </div>
                 <p class="expedition-route-stop-card__addr text-[11px] text-slate-600 whitespace-pre-wrap mt-1.5">${escapeHtml(addr || '—')}</p>
                 ${stopItems
@@ -1622,14 +1719,20 @@ async function openExpedicaoRouteDetail(routeId, options = {}) {
             });
         }
 
-        const sortedStops = (route.stops || []).slice().sort((a, b) => a.sortOrder - b.sortOrder);
+        const sortedStops = await enrichExpeditionRouteStopsWithClientNames(
+            (route.stops || []).slice().sort((a, b) => a.sortOrder - b.sortOrder)
+        );
         const stopsHtml = renderExpeditionRouteStopsSequenceHtml(sortedStops);
 
         const distanceLabel = typeof formatExpeditionRouteDistanceSummary === 'function'
             ? formatExpeditionRouteDistanceSummary(route.routeSummaryJson)
             : '';
-        const mapsLink = route.mapsUrl
-            ? `<a href="${escapeHtml(route.mapsUrl)}" target="_blank" rel="noopener noreferrer"
+        let mapsHref = route.mapsUrl || '';
+        if (typeof resolveExpeditionRouteMapsUrlFromStops === 'function') {
+            mapsHref = await resolveExpeditionRouteMapsUrlFromStops(sortedStops, mapsHref);
+        }
+        const mapsLink = mapsHref
+            ? `<a href="${escapeHtml(mapsHref)}" target="_blank" rel="noopener noreferrer"
                 class="text-xs text-indigo-700 underline font-medium touch-manipulation">Abrir no Google Maps</a>`
             : '<span class="text-xs text-slate-400">Sem rota calculada</span>';
 
@@ -1743,9 +1846,7 @@ async function persistExpeditionRoute(wizardState, options = {}) {
                         : { ...base.summary, ...manual };
                     if (!wizardState.maps) wizardState.maps = {};
                     wizardState.maps.summary = merged;
-                    if (!wizardState.maps.url) {
-                        wizardState.maps.url = base.url;
-                    }
+                    wizardState.maps.url = base.url;
                 }
             }
         } catch (rebuildError) {
@@ -1927,6 +2028,9 @@ window.openExpedicaoRouteDetail = openExpedicaoRouteDetail;
 window.setExpeditionRouteDetailModalActionsVisibility = setExpeditionRouteDetailModalActionsVisibility;
 window.renderExpeditionRouteStopsSequenceHtml = renderExpeditionRouteStopsSequenceHtml;
 window.printExpedicaoRouteLabelsById = printExpedicaoRouteLabelsById;
+window.fetchExpeditionRouteStopsForPrint = fetchExpeditionRouteStopsForPrint;
+window.enrichExpeditionRouteStopsWithClientNames = enrichExpeditionRouteStopsWithClientNames;
+window.enrichExpeditionUnloadingStopsWithClientNames = enrichExpeditionUnloadingStopsWithClientNames;
 window.fetchExpeditionEntityIdsAlreadyRouted = fetchExpeditionEntityIdsAlreadyRouted;
 window.EXPEDITION_DEFAULT_ROUTE_TIME = EXPEDITION_DEFAULT_ROUTE_TIME;
 window.EXPEDITION_ROUTE_TIME_STEP_MINUTES = EXPEDITION_ROUTE_TIME_STEP_MINUTES;

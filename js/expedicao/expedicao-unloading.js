@@ -110,6 +110,34 @@ function getExpeditionUnloadingCurrentStop() {
     return stops.find(stop => Number(stop.stopId) === Number(expedicaoUnloadingCurrentStopId)) || null;
 }
 
+function getExpeditionUnloadingStopMatrixNotifyContext(stop) {
+    const stops = expedicaoUnloadingDetail?.stops || [];
+    const stopId = Number(stop?.stopId);
+    const stopIndex = stopId
+        ? stops.findIndex(entry => Number(entry.stopId) === stopId) + 1
+        : 0;
+    return {
+        stopIndex,
+        totalStops: stops.length,
+        clientNamesLabel: stop?.clientNamesLabel || ''
+    };
+}
+
+function notifyMatrixExpeditionUnloadingStopProgress(routeId, stop, pendingBeforeScan, totalAtStop) {
+    if (typeof notifyMatrixExpeditionUnloadingStopScanEvents !== 'function') return;
+    const ctx = getExpeditionUnloadingStopMatrixNotifyContext(stop);
+    notifyMatrixExpeditionUnloadingStopScanEvents(
+        routeId,
+        ctx.stopIndex,
+        pendingBeforeScan,
+        totalAtStop,
+        {
+            totalStops: ctx.totalStops,
+            clientNamesLabel: ctx.clientNamesLabel
+        }
+    );
+}
+
 function buildExpeditionUnloadingNextStopSummary(volumes = [], pickupItems = [], fuelingItems = []) {
     const groupFn = typeof groupExpeditionUnloadingStopsFromVolumesAndPickups === 'function'
         ? groupExpeditionUnloadingStopsFromVolumesAndPickups
@@ -207,12 +235,15 @@ async function enrichExpeditionUnloadingRoutesWithNextStop(rows = []) {
     const routeIds = (rows || []).map(row => Number(row.id)).filter(Boolean);
     if (!routeIds.length) return rows || [];
 
-    const [volumes, pickupItems, fuelingItems] = await Promise.all([
+    const [volumes, pickupItems, fuelingItems, mapsUrlsByRoute] = await Promise.all([
         fetchExpeditionVolumesForRoutes(routeIds),
         fetchExpeditionPickupStopItemsForRoutes(routeIds),
         typeof fetchExpeditionFuelingStopItemsForRoutes === 'function'
             ? fetchExpeditionFuelingStopItemsForRoutes(routeIds)
-            : Promise.resolve([])
+            : Promise.resolve([]),
+        typeof buildExpeditionRouteMapsUrlsByRouteId === 'function'
+            ? buildExpeditionRouteMapsUrlsByRouteId(routeIds)
+            : Promise.resolve(new Map())
     ]);
 
     const volumesByRoute = new Map();
@@ -238,14 +269,19 @@ async function enrichExpeditionUnloadingRoutesWithNextStop(rows = []) {
         fuelingByRoute.get(key).push(item);
     });
 
-    return (rows || []).map(row => ({
-        ...row,
-        nextStopSummary: buildExpeditionUnloadingNextStopSummary(
-            volumesByRoute.get(Number(row.id)) || [],
-            pickupsByRoute.get(Number(row.id)) || [],
-            fuelingByRoute.get(Number(row.id)) || []
-        )
-    }));
+    return (rows || []).map(row => {
+        const routeId = Number(row.id);
+        const rebuiltMapsUrl = mapsUrlsByRoute.get(routeId);
+        return {
+            ...row,
+            mapsUrl: rebuiltMapsUrl || row.mapsUrl,
+            nextStopSummary: buildExpeditionUnloadingNextStopSummary(
+                volumesByRoute.get(routeId) || [],
+                pickupsByRoute.get(routeId) || [],
+                fuelingByRoute.get(routeId) || []
+            )
+        };
+    });
 }
 
 async function fetchExpeditionUnloadingRoutes() {
@@ -314,9 +350,13 @@ async function fetchExpeditionUnloadingRouteDetail(routeId, options = {}) {
         }
     }
 
-    const stops = typeof groupExpeditionUnloadingStopsFromVolumesAndPickups === 'function'
+    let stops = typeof groupExpeditionUnloadingStopsFromVolumesAndPickups === 'function'
         ? groupExpeditionUnloadingStopsFromVolumesAndPickups(volumes, pickupItems, fuelingItems)
         : groupExpeditionUnloadingStops(volumes);
+
+    if (typeof enrichExpeditionUnloadingStopsWithClientNames === 'function') {
+        stops = await enrichExpeditionUnloadingStopsWithClientNames(stops);
+    }
 
     const pickupDone = pickupItems.filter(item => item.pickupUnloadedAt).length;
     const fuelingDone = fuelingItems.filter(item => item.pickupUnloadedAt).length;
@@ -579,6 +619,9 @@ function renderExpeditionUnloadingStopView(mount, detail) {
     const totalAtStop = (current.volumes || []).length;
     const pickupDoneAtStop = pickupItems.length - pendingPickups.length;
     const fuelingDoneAtStop = fuelingItems.length - pendingFuelings.length;
+    const clientHeadline = current.clientNamesLabel
+        ? ` — ${escapeHtml(current.clientNamesLabel)}`
+        : '';
     const addr = typeof formatExpeditionAddressOneLine === 'function'
         ? formatExpeditionAddressOneLine(current.addr)
         : '';
@@ -646,9 +689,9 @@ function renderExpeditionUnloadingStopView(mount, detail) {
                 <p class="hidden md:block text-[10px] mt-1 text-slate-500">Status: ${escapeHtml(statusLabel)}</p>
             </div>
             <p class="text-xs font-bold text-indigo-900 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2">
-                Parada ${stopIndex} de ${totalStops}
+                Parada ${stopIndex} de ${totalStops}${clientHeadline}
             </p>
-            <motion/>
+            ${addr ? `<p class="text-[11px] text-slate-600 px-1">${escapeHtml(addr)}</p>` : ''}
             ${totalAtStop ? `<p class="text-xs font-semibold text-slate-700">${doneAtStop} de ${totalAtStop} volumes desembarcados nesta parada</p>` : ''}
             ${totalAtStop ? `<ul class="bg-white border border-slate-200 rounded-xl p-2 max-h-40 overflow-y-auto">${volsHtml}</ul>` : ''}
             ${pickupItems.length ? `
@@ -777,6 +820,8 @@ async function submitExpeditionUnloadingFuelingPhoto() {
     const fueling = pendingFuelings[0];
     const routeId = Number(expedicaoUnloadingRouteId);
     const stopId = Number(current?.stopId);
+    const fuelingPendingBefore = pendingFuelings.length;
+    const fuelingTotalAtStop = (current?.fuelingItems || []).length;
 
     setExpedicaoActionLoading(true, 'Enviando foto...');
     try {
@@ -795,6 +840,13 @@ async function submitExpeditionUnloadingFuelingPhoto() {
         });
         await markExpeditionFuelingUnloaded(fueling.id);
         fueling.pickupUnloadedAt = new Date().toISOString();
+
+        notifyMatrixExpeditionUnloadingStopProgress(
+            routeId,
+            current,
+            fuelingPendingBefore,
+            fuelingTotalAtStop
+        );
 
         await reloadExpeditionUnloadingDetail(false);
         const allDone = !(expedicaoUnloadingDetail?.stops || []).some(stop =>
@@ -848,6 +900,8 @@ async function submitExpeditionUnloadingPickupPhoto() {
     const meta = pickup.metadataJson || {};
     const routeId = Number(expedicaoUnloadingRouteId);
     const stopId = Number(current?.stopId);
+    const pickupPendingBefore = pendingPickups.length;
+    const pickupTotalAtStop = (current?.pickupItems || []).length;
 
     setExpedicaoActionLoading(true, 'Enviando foto...');
     try {
@@ -866,6 +920,13 @@ async function submitExpeditionUnloadingPickupPhoto() {
         });
         await markExpeditionPickupUnloaded(pickup.id);
         pickup.pickupUnloadedAt = new Date().toISOString();
+
+        notifyMatrixExpeditionUnloadingStopProgress(
+            routeId,
+            current,
+            pickupPendingBefore,
+            pickupTotalAtStop
+        );
 
         await reloadExpeditionUnloadingDetail(false);
         const allDone = !(expedicaoUnloadingDetail?.stops || []).some(stop =>
@@ -1290,9 +1351,10 @@ async function processExpedicaoUnloadingScanCode(rawCode, options = {}) {
             return;
         }
 
-        const stopIndexBefore = (expedicaoUnloadingDetail?.stops || [])
-            .findIndex(s => Number(s.stopId) === Number(expedicaoUnloadingCurrentStopId)) + 1;
         const currentStopBefore = getExpeditionUnloadingCurrentStop();
+        const stopIndexBefore = currentStopBefore
+            ? getExpeditionUnloadingStopMatrixNotifyContext(currentStopBefore).stopIndex
+            : 0;
         const pendingBeforeScan = currentStopBefore ? stopUnloadingPending(currentStopBefore).length : 0;
         const totalAtStop = (currentStopBefore?.volumes || []).filter(vol => vol.boardedAt).length;
 
@@ -1307,10 +1369,10 @@ async function processExpedicaoUnloadingScanCode(rawCode, options = {}) {
             }
         }
 
-        if (typeof notifyMatrixExpeditionUnloadingStopScanEvents === 'function') {
-            notifyMatrixExpeditionUnloadingStopScanEvents(
+        if (currentStopBefore) {
+            notifyMatrixExpeditionUnloadingStopProgress(
                 expedicaoUnloadingRouteId,
-                stopIndexBefore,
+                currentStopBefore,
                 pendingBeforeScan,
                 totalAtStop
             );

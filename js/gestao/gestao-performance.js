@@ -89,12 +89,12 @@ const GESTAO_PERFORMANCE_PRODUCTION_METRICS = [
         id: 'aguardando-pt',
         label: 'Aguardando Projeto Técnico',
         minSort: 8,
-        maxSort: 9
+        maxSort: 8
     },
     {
         id: 'em-aprovacao',
         label: 'Em Aprovação',
-        minSort: 10,
+        minSort: 9,
         maxSort: 12
     },
     {
@@ -343,6 +343,84 @@ function matchesGestaoPerformanceProductionMetric(
         statuses,
         projectsById
     );
+}
+
+function shouldIncludeGestaoProductionPathStageProject(project) {
+    const projectId = Number(project?.id);
+    if (!projectId) return false;
+    if (typeof isOrderProjectAggregator === 'function' && isOrderProjectAggregator(project)) {
+        return false;
+    }
+    return shouldCountGestaoPerformanceProductionProject(project);
+}
+
+function isGestaoProductionPathStageProjectInPendingScope(
+    project,
+    statusById,
+    statuses,
+    projectsById = {},
+    options = {}
+) {
+    const { maxPendingSort = null, excludeStatusNames = [] } = options;
+    const referenceProject = getGestaoPerformanceReferenceProject(project, projectsById);
+    const statusName = getGestaoPerformanceProjectStatusName(referenceProject, statusById);
+    if ((excludeStatusNames || []).includes(statusName)) return false;
+    if (maxPendingSort == null) return true;
+
+    const sortOrder = getGestaoPerformanceProjectStatusSortOrder(referenceProject, statusById, statuses);
+    return Number.isFinite(sortOrder) && sortOrder <= maxPendingSort;
+}
+
+/** Totais por faixa de sortOrder — mesma regra de Caminho até a produção (Performance). */
+function computeGestaoProductionPathStageSaleTotals(projects, statuses, stageBuckets, options = {}) {
+    const statusById = Object.fromEntries((statuses || []).map(status => [status.id, status]));
+    const projectsById = options.projectsById || Object.fromEntries(
+        (projects || [])
+            .map(project => [Number(project.id), project])
+            .filter(([projectId]) => projectId)
+    );
+    const stageValues = Object.fromEntries(
+        (stageBuckets || []).map(bucket => [bucket.key, 0])
+    );
+    const maxPendingSort = options.maxPendingSort ?? null;
+    const excludeStatusNames = options.excludeStatusNames || ['Expedição', 'Entregue'];
+    const overflowBucketKey = options.overflowBucketKey || null;
+
+    (projects || []).forEach(project => {
+        if (!shouldIncludeGestaoProductionPathStageProject(project)) return;
+        if (!isGestaoProductionPathStageProjectInPendingScope(
+            project,
+            statusById,
+            statuses,
+            projectsById,
+            { maxPendingSort, excludeStatusNames }
+        )) {
+            return;
+        }
+
+        const referenceProject = getGestaoPerformanceReferenceProject(project, projectsById);
+        const sortOrder = getGestaoPerformanceProjectStatusSortOrder(referenceProject, statusById, statuses);
+        if (!Number.isFinite(sortOrder)) return;
+
+        let bucket = (stageBuckets || []).find(item =>
+            sortOrder >= item.min && sortOrder <= item.max
+        );
+        if (!bucket && overflowBucketKey && maxPendingSort != null && sortOrder > 19 && sortOrder <= maxPendingSort) {
+            bucket = (stageBuckets || []).find(item => item.key === overflowBucketKey);
+        }
+        if (!bucket) return;
+
+        const value = getGestaoPerformanceProjectSaleValue(project, projectsById);
+        if (!Number.isFinite(value)) return;
+        stageValues[bucket.key] += value;
+    });
+
+    const totalSaleValue = (stageBuckets || []).reduce(
+        (sum, bucket) => sum + (stageValues[bucket.key] || 0),
+        0
+    );
+
+    return { stageValues, totalSaleValue };
 }
 
 function buildGestaoPerformanceProductionMetricDescription(metric) {
@@ -1399,6 +1477,10 @@ if (typeof window !== 'undefined') {
         findGestaoPerformanceStatusExitAt,
         getGestaoPerformanceProjectTimeline,
         gestaoPerformanceDateToLocalIso,
-        GESTAO_PERFORMANCE_BAR_COLORS
+        computeGestaoProductionPathStageSaleTotals,
+        getGestaoPerformanceProjectSaleValue,
+        GESTAO_PERFORMANCE_BAR_COLORS,
+        GESTAO_PERFORMANCE_PRODUCTION_METRICS
     };
+    window.computeGestaoProductionPathStageSaleTotals = computeGestaoProductionPathStageSaleTotals;
 }

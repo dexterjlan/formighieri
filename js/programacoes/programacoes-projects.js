@@ -654,6 +654,27 @@ async function fetchProgramacoesRevisionInProgressIds(projects) {
     return new Set([...commercialInProgressIds, ...technicalInProgressIds]);
 }
 
+function collectProgramacoesProjectsStatusFilterOptions(rows = []) {
+    const byName = new Map();
+
+    (rows || []).forEach(row => {
+        const name = String(row.statusName || '').trim();
+        if (!name || name === '—') return;
+
+        const sortOrder = Number(row.project?.projectStatus?.sortOrder);
+        const safeSort = Number.isFinite(sortOrder) ? sortOrder : 9999;
+        const current = byName.get(name);
+        if (!current || safeSort < current.sortOrder) {
+            byName.set(name, { value: name, label: name, sortOrder: safeSort });
+        }
+    });
+
+    return [...byName.values()].sort((left, right) =>
+        left.sortOrder - right.sortOrder
+        || left.label.localeCompare(right.label, 'pt-BR', { sensitivity: 'base' })
+    );
+}
+
 function programacoesProjectRowMatchesMobileSearch(row, queryNorm) {
     if (!queryNorm) return true;
     const haystack = normalizeProgramacoesMobileSearchText([
@@ -842,6 +863,8 @@ function renderProgramacoesProjectsTable(
 
     renderProgramacoesThirdPartyDesktopSection(screen, thirdPartyRows);
 
+    const statusFilterOptions = collectProgramacoesProjectsStatusFilterOptions(rows);
+
     const columns = [
         {
             key: 'sequence',
@@ -897,15 +920,11 @@ function renderProgramacoesProjectsTable(
         {
             key: 'statusName',
             label: 'Status',
-            thClass: 'whitespace-nowrap',
+            thClass: 'whitespace-nowrap programacoes-col-status',
             cellClass: 'p-3 whitespace-nowrap',
-            getFilterValue: row => [
-                row.statusName,
-                row.revisionInProgress ? 'Em andamento' : '',
-                ...(typeof getOrderProjectOpenSubstatusFilterLabels === 'function' && row.project
-                    ? getOrderProjectOpenSubstatusFilterLabels(row.project)
-                    : [])
-            ].filter(Boolean).join(' '),
+            filterType: 'multiSelect',
+            filterOptions: statusFilterOptions,
+            filterMatchValue: row => row.statusName || '',
             render: (row) => {
                 const statusName = row.statusName || '—';
                 const statusClass = row.statusClass
