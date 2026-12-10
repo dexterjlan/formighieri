@@ -13,6 +13,7 @@ function hasOrderProjectInternalAssemblySubstatusManageRole() {
     if (typeof isAdmin === 'function' && isAdmin()) return true;
     if (typeof isGestorFabrica === 'function' && isGestorFabrica()) return true;
     if (typeof isFactoryAdministrative === 'function' && isFactoryAdministrative()) return true;
+    if (typeof isFactoryCoordination === 'function' && isFactoryCoordination()) return true;
     return false;
 }
 

@@ -1504,16 +1504,23 @@ function renderPendenciasEmMontagemList(projects) {
             getPendenciasInteractiveActionColumn({
                 label: 'Ações',
                 thClass: 'w-52',
-                render: (row) => canAct
-                    ? `<div class="flex flex-col gap-1 items-end">
-                        ${row.canManageMontagemSubstatus
-                            ? `<button type="button"
-                                class="pendencias-montagem-substatus-btn text-xs bg-amber-600 text-white hover:bg-amber-700 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
-                                data-project-id="${row.id}"
-                                data-project-label="${escapeHtml(row.projectName || '')}">
-                                Substatus
-                            </button>`
-                            : ''}
+                render: (row) => {
+                    const substatusBtn = row.canManageMontagemSubstatus
+                        ? `<button type="button"
+                            class="pendencias-montagem-substatus-btn text-xs bg-amber-600 text-white hover:bg-amber-700 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
+                            data-project-id="${row.id}"
+                            data-project-label="${escapeHtml(row.projectName || '')}">
+                            Substatus
+                        </button>`
+                        : '';
+                    if (!canAct && !substatusBtn) {
+                        return '<span class="text-xs text-slate-300">—</span>';
+                    }
+                    if (!canAct) {
+                        return `<div class="flex flex-col gap-1 items-end">${substatusBtn}</div>`;
+                    }
+                    return `<div class="flex flex-col gap-1 items-end">
+                        ${substatusBtn}
                         <button type="button"
                             class="pendencias-woodwork-checklist-btn text-xs bg-amber-600 text-white hover:bg-amber-700 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
                             data-project-id="${row.id}">
@@ -1524,8 +1531,8 @@ function renderPendenciasEmMontagemList(projects) {
                             data-project-id="${row.id}">
                             Finalizar montagem
                         </button>
-                    </div>`
-                    : '<span class="text-xs text-slate-300">—</span>'
+                    </div>`;
+                }
             })
         ],
         onBind(tbody) {
