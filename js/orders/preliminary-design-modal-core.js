@@ -206,10 +206,12 @@ function updateAnteprojetoModalSendControls(conference) {
 
 function updateAnteprojetoModalConfirmControls(conference) {
     const wrap = document.getElementById('anteprojeto-modal-confirm-wrap');
-    if (!wrap) return;
+    const confirmBtn = document.getElementById('btn-anteprojeto-modal-confirm');
+    if (!wrap && !confirmBtn) return;
 
     const show = Boolean(conference && canConfirmAnteprojetoConference(conference));
-    wrap.classList.toggle('hidden', !show);
+    wrap?.classList.toggle('hidden', !show);
+    confirmBtn?.classList.toggle('hidden', !show);
     if (show) {
         refreshPreliminaryDesignModalConfirmButton();
     }
@@ -442,7 +444,8 @@ async function openPreliminaryDesignModal(conferenceId = null) {
             canEditConsultor,
             readOnly: readOnly || managerApprovalView,
             consultorSubmitSelectionEnabled,
-            managerApprovalSelectionEnabled
+            managerApprovalSelectionEnabled,
+            showDescriptiveButton: managerApprovalView
         };
         groupConferenceByProjects(conferenceForStructure).forEach(project => {
             addAnteprojetoProjectSection(project, modalOptions);
@@ -620,7 +623,7 @@ async function refreshViewsAfterAnteprojetoReturnToConsultor() {
 }
 
 function scrollAnteprojetoModalToTop() {
-    const scrollContainer = document.getElementById('anteprojeto-modal')?.querySelector(':scope > div');
+    const scrollContainer = document.querySelector('#anteprojeto-modal .anteprojeto-modal__body');
     if (!scrollContainer) return;
     scrollContainer.scrollTop = 0;
 }
@@ -628,6 +631,7 @@ function scrollAnteprojetoModalToTop() {
 const anteprojetoModalOverlay = typeof createAppOverlayHelper === 'function'
     ? createAppOverlayHelper('anteprojeto-modal', {
         disableElementIds: [
+            'btn-anteprojeto-modal-close',
             'anteprojeto-form-submit',
             'btn-anteprojeto-modal-send',
             'btn-add-anteprojeto-project',
@@ -636,6 +640,7 @@ const anteprojetoModalOverlay = typeof createAppOverlayHelper === 'function'
             'btn-anteprojeto-modal-return'
         ],
         reenableElementIdsOnHide: [
+            'btn-anteprojeto-modal-close',
             'anteprojeto-form-submit',
             'btn-anteprojeto-modal-send',
             'btn-add-anteprojeto-project',
@@ -643,7 +648,7 @@ const anteprojetoModalOverlay = typeof createAppOverlayHelper === 'function'
             'btn-anteprojeto-modal-approve',
             'btn-anteprojeto-modal-return'
         ],
-        closeButtonSelector: '#anteprojeto-modal button[onclick="closePreliminaryDesignModal()"]',
+        closeButtonSelector: '#btn-anteprojeto-modal-close',
         disableFormSelector: '#anteprojeto-modal input:not([disabled]), #anteprojeto-modal textarea:not([disabled]), #anteprojeto-modal select:not([disabled])',
         disableDatasetKey: 'anteprojetoLoadingDisabled',
         onShow: scrollAnteprojetoModalToTop

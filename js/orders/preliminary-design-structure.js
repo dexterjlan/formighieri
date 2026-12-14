@@ -1,3 +1,18 @@
+function bindAnteprojetoProjectDescriptiveButton(section) {
+    section?.querySelector('.anteprojeto-project-descriptive-btn')?.addEventListener('click', async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const projectId = Number(section.dataset.orderProjectId);
+        const label = section.dataset.projectLabel || 'Projeto';
+        if (!projectId) return;
+        if (typeof openOrderProjectDescriptiveModal !== 'function') {
+            alertAppDialog('Não foi possível abrir o descritivo.');
+            return;
+        }
+        await openOrderProjectDescriptiveModal(projectId, label, { forceReadOnly: true });
+    });
+}
+
 function getUsedProjectSectionIds() {
     return new Set(
         Array.from(document.querySelectorAll('.anteprojeto-project-section'))
@@ -65,7 +80,13 @@ async function addAnteprojetoProjectSection(project = {}, options = {}) {
     const container = document.getElementById('anteprojeto-projects-structure');
     if (!container || !project.orderProjectId) return null;
 
-    const { canEditStructure = true, canExtendStructure = true, canEditConsultor = false, readOnly = false } = options;
+    const {
+        canEditStructure = true,
+        canExtendStructure = true,
+        canEditConsultor = false,
+        readOnly = false,
+        showDescriptiveButton = false
+    } = options;
     const structureDisabled = readOnly || !canEditStructure;
     const extendDisabled = readOnly || !canExtendStructure;
     const conferenceProjectStub = {
@@ -114,6 +135,11 @@ async function addAnteprojetoProjectSection(project = {}, options = {}) {
                         title="Incluir este projeto na aprovação">`
                     : ''}
                 <span class="text-xs font-bold text-slate-800 truncate">🏠 ${escapeHtml(project.label || 'Projeto')}</span>
+                ${showDescriptiveButton
+                    ? `<button type="button"
+                        class="anteprojeto-project-descriptive-btn text-[10px] font-medium text-sky-800 bg-white border border-sky-200 px-2 py-0.5 rounded-md hover:bg-sky-50 shrink-0"
+                        title="Abrir descritivo do projeto (somente leitura)">Descritivo</button>`
+                    : ''}
                 ${sentToManager
                     ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold shrink-0">Aguardando gestor</span>'
                     : ''}
@@ -160,6 +186,10 @@ async function addAnteprojetoProjectSection(project = {}, options = {}) {
             refreshPreliminaryDesignModalConfirmButton();
         }
     });
+
+    if (showDescriptiveButton) {
+        bindAnteprojetoProjectDescriptiveButton(section);
+    }
 
     container.appendChild(section);
     (project.modules || []).forEach(module => addAnteprojetoModuleCard(section, module, sectionOptions));

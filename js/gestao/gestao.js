@@ -14,6 +14,7 @@ const gestaoProjectFormOverlay = typeof createAppOverlayHelper === 'function'
         disableElementIds: [
             'gestao-project-form-submit',
             'btn-gestao-cancel-project',
+            'btn-gestao-abort-order-project',
             'btn-gestao-remove-project',
             'btn-gestao-back-order-form'
         ]
@@ -459,6 +460,40 @@ function isGestaoProjectVendido(project = {}) {
     return statusName === 'Vendido';
 }
 
+const GESTAO_ORDER_PROJECT_STATUS_CANCELED = 'Cancelado';
+
+function isGestaoProjectCanceled(project = {}) {
+    const statusName = getGestaoProjectStatusName(project);
+    return String(statusName || '').trim().toLowerCase() === GESTAO_ORDER_PROJECT_STATUS_CANCELED.toLowerCase();
+}
+
+function resolveGestaoCanceledOrderProjectStatusId() {
+    const match = gestaoProjectStatusesCache.find(
+        status => String(status?.name || '').trim().toLowerCase() === GESTAO_ORDER_PROJECT_STATUS_CANCELED.toLowerCase()
+    );
+    return match?.id ? Number(match.id) : null;
+}
+
+function syncGestaoProjectAbortButtonVisibility(project = null) {
+    const abortBtn = document.getElementById('btn-gestao-abort-order-project');
+    if (!abortBtn) return;
+
+    const canAbort = typeof isAdmin === 'function'
+        && isAdmin()
+        && project
+        && Number(project.id)
+        && !isGestaoProjectCanceled(project)
+        && !(typeof isOrderProjectAggregator === 'function' && isOrderProjectAggregator(project))
+        && !(typeof isReplacedOrderProject === 'function' && isReplacedOrderProject(project));
+
+    if (canAbort) {
+        abortBtn.classList.remove('hidden');
+        return;
+    }
+
+    abortBtn.classList.add('hidden');
+}
+
 function syncGestaoProjectRemoveButtonVisibility(project = null) {
     const removeBtn = document.getElementById('btn-gestao-remove-project');
     if (!removeBtn) return;
@@ -715,6 +750,7 @@ function resetGestaoProjectForm() {
     }
 
     document.getElementById('gestao-project-substituido').checked = false;
+    document.getElementById('btn-gestao-abort-order-project')?.classList.add('hidden');
     document.getElementById('btn-gestao-remove-project')?.classList.add('hidden');
     if (typeof resetGestaoProjectCharacteristicsForm === 'function') {
         resetGestaoProjectCharacteristicsForm();
@@ -989,6 +1025,7 @@ async function openGestaoProjectForm(index = null) {
         if (title) title.textContent = 'Editar Projeto';
         fillGestaoProjectForm(gestaoOrderProjectsDraft[index]);
         syncGestaoProjectRemoveButtonVisibility(gestaoOrderProjectsDraft[index]);
+        syncGestaoProjectAbortButtonVisibility(gestaoOrderProjectsDraft[index]);
         syncGestaoProjectPhaseFieldVisibility();
         if (typeof loadGestaoProjectCharacteristicsForm === 'function') {
             await loadGestaoProjectCharacteristicsForm(gestaoOrderProjectsDraft[index]);
@@ -996,6 +1033,7 @@ async function openGestaoProjectForm(index = null) {
     } else {
         if (title) title.textContent = 'Novo Projeto';
         syncGestaoProjectRemoveButtonVisibility(null);
+        syncGestaoProjectAbortButtonVisibility(null);
         const defaultStatusId = getDefaultProjectStatusId();
         if (defaultStatusId) {
             document.getElementById('gestao-project-status').value = String(defaultStatusId);
@@ -1215,6 +1253,196 @@ async function saveGestaoProjectDraftAsync() {
         setGestaoProjectFormLoading(true, `Erro ao salvar projeto: ${error.message}`, 'error');
         await waitAppOverlay(APP_OVERLAY_SUCCESS_MS);
         alertAppDialog(`Erro ao salvar projeto no banco: ${error.message}`);
+        return;
+    } finally {
+        setGestaoProjectFormLoading(false);
+    }
+
+    editingGestaoProjectDraftIndex = null;
+    renderGestaoProjectsSummaryList();
+    showGestaoPedidoFormPanel();
+}
+
+async function attachGestaoOrderProjectStatusHistoryObservation(orderProjectId, observation) {
+    const projectId = Number(orderProjectId);
+    const text = String(observation || '').trim();
+    if (!projectId || !text) return;
+
+    const { data, error } = await supabaseClient
+        .from('OrderProjectStatusHistory')
+        .select('id')
+        .eq('orderProjectId', projectId)
+        .order('changedAt', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (error) {
+        if (String(error.message || '').includes('observation')) {
+            throw new Error('Execute supabase/feats/add-order-project-status-history-observation.sql no Supabase.');
+        }
+        throw error;
+    }
+    if (!data?.id) return;
+
+    const { error: updateError } = await supabaseClient
+        .from('OrderProjectStatusHistory')
+        .update({ observation: text })
+        .eq('id', data.id);
+
+    if (updateError) {
+        if (String(updateError.message || '').includes('observation')) {
+            throw new Error('Execute supabase/feats/add-order-project-status-history-observation.sql no Supabase.');
+        }
+        throw updateError;
+    }
+}
+
+async function applyGestaoOrderProjectCanceledStatus(orderProjectId, observationText = '') {
+    const statusId = resolveGestaoCanceledOrderProjectStatusId();
+    if (!statusId) {
+        throw new Error(`Cadastre o status "${GESTAO_ORDER_PROJECT_STATUS_CANCELED}" em Configurações → Status de Projeto.`);
+    }
+
+    const normalizedProjectId = Number(orderProjectId);
+    const observation = String(observationText || '').trim();
+
+    let previousStatusId = null;
+    const { data: previousRow } = await supabaseClient
+        .from('OrderProject')
+        .select('statusId')
+        .eq('id', normalizedProjectId)
+        .maybeSingle();
+    previousStatusId = previousRow?.statusId ?? null;
+
+    const { data: rpcUpdated, error: rpcError } = await supabaseClient.rpc(
+        'set_order_project_status_with_observation',
+        {
+            p_order_project_id: normalizedProjectId,
+            p_status_id: Number(statusId),
+            p_observation: observation,
+            p_updated_by_id: currentUser?.id || null
+        }
+    );
+
+    if (!rpcError && rpcUpdated === true) {
+        if (typeof applyOrderProjectSubstatusOnStatusIdChange === 'function') {
+            await applyOrderProjectSubstatusOnStatusIdChange(normalizedProjectId, statusId, previousStatusId);
+        }
+        return statusId;
+    }
+
+    const now = new Date().toISOString();
+    const { error } = await supabaseClient
+        .from('OrderProject')
+        .update({
+            statusId,
+            updatedById: currentUser.id,
+            updatedAt: now
+        })
+        .eq('id', normalizedProjectId);
+
+    if (error) throw error;
+
+    await attachGestaoOrderProjectStatusHistoryObservation(normalizedProjectId, observation);
+
+    if (typeof applyOrderProjectSubstatusOnStatusIdChange === 'function') {
+        await applyOrderProjectSubstatusOnStatusIdChange(normalizedProjectId, statusId, previousStatusId);
+    }
+
+    if (rpcError && !String(rpcError.message || '').includes('Could not find the function')) {
+        console.warn('set_order_project_status_with_observation:', rpcError);
+    }
+
+    return statusId;
+}
+
+async function abortGestaoOrderProjectFromForm() {
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        alertAppDialog('Somente administradores podem cancelar projetos por esta tela.', { variant: 'warning', title: 'Aviso' });
+        return;
+    }
+
+    if (editingGestaoProjectDraftIndex == null) return;
+
+    const project = gestaoOrderProjectsDraft[editingGestaoProjectDraftIndex];
+    const projectId = Number(project?.id);
+    if (!projectId) {
+        alertAppDialog('Salve o projeto no pedido antes de cancelá-lo.');
+        return;
+    }
+
+    if (typeof isOrderProjectAggregator === 'function' && isOrderProjectAggregator(project)) {
+        alertAppDialog('Projetos agrupadores não podem ser cancelados por esta tela.', { variant: 'warning', title: 'Aviso' });
+        return;
+    }
+
+    if (isGestaoProjectCanceled(project)) {
+        alertAppDialog('Este projeto já está cancelado.');
+        return;
+    }
+
+    if (typeof promptAppDialog !== 'function') {
+        alertAppDialog('Não foi possível solicitar a observação.');
+        return;
+    }
+
+    const observation = await promptAppDialog(
+        'Informe o motivo do cancelamento. A observação fica no histórico de status do projeto.',
+        {
+            title: 'Cancelar projeto',
+            confirmLabel: 'Continuar',
+            placeholder: 'Descreva o motivo do cancelamento...'
+        }
+    );
+
+    if (observation == null) return;
+
+    const observationText = String(observation).trim();
+    if (!observationText) {
+        alertAppDialog('Informe a observação para cancelar o projeto.');
+        return;
+    }
+
+    const projectLabel = project?.name || project?.projectCode || 'sem nome';
+    const confirmed = await confirmAppDialog(
+        `Cancelar o projeto "${projectLabel}"? O status passará para ${GESTAO_ORDER_PROJECT_STATUS_CANCELED}.`,
+        {
+            title: 'Cancelar projeto',
+            confirmLabel: 'Cancelar projeto',
+            variant: 'warning'
+        }
+    );
+    if (!confirmed) return;
+
+    setGestaoProjectFormLoading(true, 'Cancelando projeto...');
+
+    try {
+        await applyGestaoOrderProjectCanceledStatus(projectId, observationText);
+
+        if (typeof notifyOrderProjectStatusChangeForProjects === 'function') {
+            await notifyOrderProjectStatusChangeForProjects(
+                [projectId],
+                GESTAO_ORDER_PROJECT_STATUS_CANCELED
+            );
+        }
+
+        if (editingGestaoOrderId && typeof fetchGestaoOrderProjects === 'function') {
+            const map = await fetchGestaoOrderProjects([editingGestaoOrderId]);
+            const freshProjects = map[editingGestaoOrderId] || [];
+            if (typeof setGestaoOrderProjectsDraft === 'function') {
+                setGestaoOrderProjectsDraft(freshProjects);
+            } else {
+                gestaoOrderProjectsDraft = freshProjects.map(item => ({ ...item }));
+            }
+        }
+
+        setGestaoProjectFormLoading(true, 'Projeto cancelado.', 'success');
+        await waitAppOverlay(APP_OVERLAY_SUCCESS_MS);
+    } catch (error) {
+        setGestaoProjectFormLoading(true, `Erro ao cancelar projeto: ${error.message}`, 'error');
+        await waitAppOverlay(APP_OVERLAY_SUCCESS_MS);
+        alertAppDialog(`Erro ao cancelar projeto: ${error.message}`);
         return;
     } finally {
         setGestaoProjectFormLoading(false);
@@ -1629,6 +1857,9 @@ function bindGestaoEvents() {
     document.getElementById('btn-gestao-cancel-project')?.addEventListener('click', () => {
         editingGestaoProjectDraftIndex = null;
         showGestaoPedidoFormPanel();
+    });
+    document.getElementById('btn-gestao-abort-order-project')?.addEventListener('click', () => {
+        void abortGestaoOrderProjectFromForm();
     });
     document.getElementById('btn-gestao-remove-project')?.addEventListener('click', removeGestaoProjectDraft);
     bindGestaoProjectCodeInput(document.getElementById('gestao-project-code'));

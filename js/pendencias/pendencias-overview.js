@@ -3,6 +3,7 @@ const PENDENCIAS_OVERVIEW_DESCRIPTIONS = {
         conferencia: 'Conferências enviadas aguardando retorno do consultor.',
         'em-revisao-comercial': 'Projetos em revisão comercial (consultor) aguardando aprovação.',
         'aguardando-aprovacao': 'Projetos aguardando aprovação comercial.',
+        'aguardando-entrega-tecnica': 'Projetos dos seus pedidos aguardando entrega técnica (somente visualização).',
         requisicoes: 'Requisições (projeto e detalhamento) aguardando resposta do consultor.'
     },
     projetista: {
@@ -63,6 +64,11 @@ async function fetchPendenciasOverviewItemCount(sectionId, itemId) {
             }
             case 'consultor:aguardando-aprovacao': {
                 const { error, projects } = await fetchPendenciasConsultorAguardandoAprovacaoProjects(PENDENCIAS_STATUS_AGUARDANDO_APROVACAO);
+                return error ? null : projects.length;
+            }
+            case 'consultor:aguardando-entrega-tecnica': {
+                if (typeof fetchPendenciasConsultorAguardandoEntregaTecnicaProjects !== 'function') return null;
+                const { error, projects } = await fetchPendenciasConsultorAguardandoEntregaTecnicaProjects();
                 return error ? null : projects.length;
             }
             case 'consultor:requisicoes': {

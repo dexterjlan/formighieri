@@ -1,5 +1,62 @@
 let pendenciasEntregaTecnicaProjectsCache = [];
 
+function isPendenciasConsultorAguardandoEntregaTecnicaView() {
+    return typeof pendenciasActiveSection !== 'undefined'
+        && pendenciasActiveSection === 'consultor'
+        && pendenciasActiveItem === 'aguardando-entrega-tecnica';
+}
+
+async function fetchPendenciasConsultorAguardandoEntregaTecnicaProjects() {
+    const overviewMode = typeof isPendenciasConsultorConferenciaOverviewMode === 'function'
+        ? isPendenciasConsultorConferenciaOverviewMode()
+        : false;
+
+    const { error, projects } = await fetchPendenciasProjectsByStatusName(
+        PENDENCIAS_STATUS_AGUARDANDO_ENTREGA_TECNICA
+    );
+
+    if (error) {
+        return { error, overviewMode, projects: [] };
+    }
+
+    let filtered = projects || [];
+    if (!overviewMode) {
+        filtered = filtered.filter(project => typeof isCurrentUserOrderConsultor === 'function'
+            && isCurrentUserOrderConsultor(
+                getOrderConsultantNameFromRecord(project.order),
+                project.order?.consultantUserId
+            ));
+    }
+
+    return { error: null, overviewMode, projects: filtered };
+}
+
+async function loadPendenciasConsultorAguardandoEntregaTecnica() {
+    const content = document.getElementById('pendencias-content');
+    if (content) {
+        content.innerHTML = '<p class="text-xs text-slate-400 text-center py-10">Carregando projetos...</p>';
+    }
+
+    if (typeof canSeePendenciasConsultorMenu === 'function' && !canSeePendenciasConsultorMenu()) {
+        renderPendenciasPlaceholder('Aguardando Entrega Técnica', 'Sem permissão para visualizar esta pendência.');
+        return;
+    }
+
+    const { error, projects, overviewMode } = await fetchPendenciasConsultorAguardandoEntregaTecnicaProjects();
+
+    if (error) {
+        renderPendenciasPlaceholder('Aguardando Entrega Técnica', `Erro ao carregar: ${error.message}`);
+        return;
+    }
+
+    pendenciasEntregaTecnicaProjectsCache = projects || [];
+    const phasesByOrderId = await fetchPhasesByOrderIdForPendenciasProjects(pendenciasEntregaTecnicaProjectsCache);
+    renderPendenciasAguardandoEntregaTecnicaList(pendenciasEntregaTecnicaProjectsCache, phasesByOrderId, {
+        consultorView: true,
+        consultorOverviewMode: overviewMode
+    });
+}
+
 function getPendenciasEntregaTecnicaProjectLabel(project) {
     return typeof getPendenciasProjectDetailLabel === 'function'
         ? getPendenciasProjectDetailLabel(project)
@@ -88,11 +145,23 @@ async function loadPendenciasAguardandoEntregaTecnica() {
     renderPendenciasAguardandoEntregaTecnicaList(pendenciasEntregaTecnicaProjectsCache, phasesByOrderId);
 }
 
-function renderPendenciasAguardandoEntregaTecnicaList(projects, phasesByOrderId = {}) {
+function renderPendenciasAguardandoEntregaTecnicaList(projects, phasesByOrderId = {}, options = {}) {
     const content = document.getElementById('pendencias-content');
     if (!content) return;
 
-    const canAct = canActFinalizarEntregaTecnica();
+    const consultorView = options.consultorView === true
+        || (options.consultorView !== false && isPendenciasConsultorAguardandoEntregaTecnicaView());
+    const consultorOverviewMode = options.consultorOverviewMode === true;
+    const canAct = !consultorView && canActFinalizarEntregaTecnica();
+    const onRefresh = consultorView
+        ? loadPendenciasConsultorAguardandoEntregaTecnica
+        : loadPendenciasAguardandoEntregaTecnica;
+    const refreshButtonId = consultorView
+        ? 'pendencias-consultor-entrega-tecnica-refresh-btn'
+        : 'pendencias-entrega-tecnica-refresh-btn';
+    const tableId = consultorView
+        ? 'pendencias-consultor-aguardando-entrega-tecnica'
+        : 'pendencias-aguardando-entrega-tecnica';
     const rows = (projects || []).map(project => mapPendenciasInteractiveIdentity(project, {
         orderId: Number(project.orderId) || 0,
         deliveryLabel: formatPendenciasProjectDeliveryDate(project, phasesByOrderId),
@@ -129,8 +198,11 @@ function renderPendenciasAguardandoEntregaTecnicaList(projects, phasesByOrderId 
             key: 'deliveryLabel',
             label: 'Entrega',
             sortKey: 'deliveryDate'
-        }),
-        getPendenciasInteractiveActionColumn({
+        })
+    );
+
+    if (!consultorView) {
+        columns.push(getPendenciasInteractiveActionColumn({
             render: (row) => canAct
                 ? `<button type="button"
                     class="pendencias-entrega-tecnica-finalizar-btn text-xs px-2.5 py-1 rounded-lg font-medium bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
@@ -139,14 +211,26 @@ function renderPendenciasAguardandoEntregaTecnicaList(projects, phasesByOrderId 
                     Finalizar
                 </button>`
                 : '<span class="text-xs text-slate-300">—</span>'
-        })
-    );
+        }));
+    }
+
+    const subtitle = consultorView
+        ? (consultorOverviewMode
+            ? 'Todos os projetos aguardando entrega técnica (somente visualização).'
+            : 'Projetos dos seus pedidos aguardando entrega técnica (somente visualização).')
+        : (canAct
+            ? 'Selecione projetos do mesmo pedido para finalizar em lote, ou finalize individualmente.'
+            : 'Projetos aguardando confirmação de entrega pelo gestor comercial.');
+
+    const emptyMessage = consultorView
+        ? (consultorOverviewMode
+            ? 'Nenhum projeto aguardando entrega técnica.'
+            : 'Nenhum projeto aguardando entrega técnica nos seus pedidos.')
+        : 'Nenhum projeto aguardando entrega técnica.';
 
     renderPendenciasInteractiveTableScreen(content, {
         title: 'Aguardando Entrega Técnica',
-        subtitle: canAct
-            ? 'Selecione projetos do mesmo pedido para finalizar em lote, ou finalize individualmente.'
-            : 'Projetos aguardando confirmação de entrega pelo gestor comercial.',
+        subtitle,
         headerActionsHtml: canAct
             ? `<button type="button" id="pendencias-entrega-tecnica-batch-btn"
                 class="order-tab-action-btn text-xs bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -154,11 +238,11 @@ function renderPendenciasAguardandoEntregaTecnicaList(projects, phasesByOrderId 
                 Finalizar selecionados
             </button>`
             : '',
-        refreshButtonId: 'pendencias-entrega-tecnica-refresh-btn',
-        onRefresh: loadPendenciasAguardandoEntregaTecnica,
-        tableId: 'pendencias-aguardando-entrega-tecnica',
+        refreshButtonId,
+        onRefresh,
+        tableId,
         rows,
-        emptyMessage: 'Nenhum projeto aguardando entrega técnica.',
+        emptyMessage,
         columns,
         onBind(tbody) {
             tbody?.querySelectorAll('.pendencias-entrega-tecnica-check').forEach(checkbox => {

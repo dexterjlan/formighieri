@@ -347,6 +347,7 @@ function getPendenciasSidebarSections() {
                 { id: 'conferencia', label: 'Conferência' },
                 { id: 'em-revisao-comercial', label: 'Em Revisão Comercial Cons.' },
                 { id: 'aguardando-aprovacao', label: 'Aguardando Aprovação' },
+                { id: 'aguardando-entrega-tecnica', label: 'Aguardando Entrega Técnica' },
                 { id: 'projetos-terceiros', label: 'Projetos de Terceiros' },
                 { id: 'requisicoes', label: 'Requisições' }
             ]
@@ -1196,6 +1197,13 @@ function loadPendenciasContent() {
 
     if (pendenciasActiveSection === 'consultor' && pendenciasActiveItem === 'requisicoes') {
         loadPendenciasConsultorRequisicoes();
+        return;
+    }
+
+    if (pendenciasActiveSection === 'consultor' && pendenciasActiveItem === 'aguardando-entrega-tecnica') {
+        if (typeof loadPendenciasConsultorAguardandoEntregaTecnica === 'function') {
+            loadPendenciasConsultorAguardandoEntregaTecnica();
+        }
         return;
     }
 

@@ -386,9 +386,10 @@ async function openOrderProjectDescriptiveHistoryModal() {
     }
 }
 
-async function openOrderProjectDescriptiveModal(projectId, projectName = '') {
+async function openOrderProjectDescriptiveModal(projectId, projectName = '', options = {}) {
     const normalizedId = Number(projectId);
     if (!normalizedId) return;
+    const forceReadOnly = options.forceReadOnly === true;
 
     let project = (typeof orderProjectsCache !== 'undefined' ? orderProjectsCache : [])
         .find(item => Number(item.id) === normalizedId);
@@ -407,7 +408,9 @@ async function openOrderProjectDescriptiveModal(projectId, projectName = '') {
         return;
     }
 
-    const canEdit = canEditOrderProjectDescriptiveAndAppliances(project, project.orderId);
+    const canEdit = forceReadOnly
+        ? false
+        : canEditOrderProjectDescriptiveAndAppliances(project, project.orderId);
 
     orderProjectDescriptiveState.orderProjectId = normalizedId;
     orderProjectDescriptiveState.canEdit = canEdit;
