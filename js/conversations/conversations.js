@@ -568,7 +568,11 @@ function canUserEditOrderRequestByProfile(conv) {
     }
 
     if (requestProfile === 'Consultor') {
-        return currentUser?.role === 'Consultor' && isOrderConsultorForRequest(conv);
+        if (currentUser?.role === 'Consultor' && isOrderConsultorForRequest(conv)) {
+            return true;
+        }
+        return typeof isProjetistaRespondingToConsultorRequest === 'function'
+            && isProjetistaRespondingToConsultorRequest(conv);
     }
 
     return false;

@@ -37,6 +37,15 @@ async function openRequestFromPendencias(requestId) {
         return;
     }
 
+    if (typeof attachRequestActivitiesToConv === 'function') {
+        request = await attachRequestActivitiesToConv(request);
+    }
+
+    if (typeof canEditConversation === 'function' && !canEditConversation(request)) {
+        alertAppDialog('Sem permissão para abrir esta requisição.', { variant: 'warning', title: 'Aviso' });
+        return;
+    }
+
     const cacheIndex = conversationsCache.findIndex(item => Number(item.id) === id);
     if (cacheIndex >= 0) {
         conversationsCache[cacheIndex] = { ...conversationsCache[cacheIndex], ...request };

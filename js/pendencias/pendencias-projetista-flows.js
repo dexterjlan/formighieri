@@ -617,8 +617,9 @@ function renderPendenciasRequisicaoList(requests, overviewMode) {
                 label: 'Ações',
                 thClass: 'w-36',
                 render: (row) => row.canViewRequest
-                    ? `<button type="button" onclick="openRequestFromPendencias(${row.id})"
-                        class="text-xs bg-sky-100 text-sky-800 hover:bg-sky-200 px-2.5 py-1 rounded-lg font-medium">Ver Requisição</button>`
+                    ? `<button type="button"
+                        class="pendencias-projetista-ver-requisicao-btn text-xs bg-sky-100 text-sky-800 hover:bg-sky-200 px-2.5 py-1 rounded-lg font-medium"
+                        data-request-id="${row.id}">Ver Requisição</button>`
                     : '<span class="text-xs text-slate-300">—</span>'
             })
         );
@@ -644,7 +645,14 @@ function renderPendenciasRequisicaoList(requests, overviewMode) {
                 <svg class="order-tab-action-btn__icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2.5a.5.5 0 0 1 .5.5v4.5H13a.5.5 0 0 1 0 1H8.5V13a.5.5 0 0 1-1 0V8.5H3a.5.5 0 0 1 0-1h4.5V3a.5.5 0 0 1 .5-.5z"/></svg>
                 <span>Criar Requisição</span>
             </button>`
-            : ''
+            : '',
+        onBind(tbody) {
+            tbody?.querySelectorAll('.pendencias-projetista-ver-requisicao-btn').forEach(button => {
+                button.addEventListener('click', () => {
+                    void openRequestFromPendencias(Number(button.dataset.requestId));
+                });
+            });
+        }
     });
 
     content.querySelector('#btn-pendencias-create-requisicao')
