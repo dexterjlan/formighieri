@@ -4,7 +4,12 @@ const ORDER_PROJECT_SUBSTATUS_TECHNICAL_STATUS = 'Projeto Técnico';
 const ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING = 'InternalAssemblyAwaiting';
 const ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING_LABEL = 'Aguardando';
 const ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS = 'Montagem Interna';
+const ORDER_PROJECT_SUBSTATUS_MONTAGEM_EXTERNA_STATUS = 'Montagem Externa';
 const ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS = 'Em Produção';
+
+const ORDER_PROJECT_EXTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = [
+    { kind: 'ExternalAssemblyConstructionPending', label: 'Pendências de obra' }
+];
 
 const ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS = [
     { kind: 'ProductionAwaitingMaterial', label: 'Ag. Material' },
@@ -51,6 +56,19 @@ function isOrderProjectInternalAssemblySubstatusKind(kind) {
     return getOrderProjectInternalAssemblySubstatusKindList().includes(kind);
 }
 
+function getOrderProjectExternalAssemblySubstatusKindList() {
+    return ORDER_PROJECT_EXTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS.map(item => item.kind);
+}
+
+function getOrderProjectExternalAssemblySubstatusLabel(kind) {
+    const match = ORDER_PROJECT_EXTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS.find(item => item.kind === kind);
+    return match?.label || kind || 'Substatus';
+}
+
+function isOrderProjectExternalAssemblySubstatusKind(kind) {
+    return getOrderProjectExternalAssemblySubstatusKindList().includes(kind);
+}
+
 function getOrderProjectProductionSubstatusKindList() {
     return ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS.map(item => item.kind);
 }
@@ -90,6 +108,10 @@ function formatOrderProjectSubstatusError(error) {
     }
     if (message.includes('note') && (message.includes('column') || message.includes('schema cache'))) {
         return 'Execute supabase/feats/add-order-project-substatus-note.sql no Supabase SQL Editor.';
+    }
+    if (message.includes('externalassemblyconstructionpending')
+        || (message.includes('orderprojectsubstatus_kind_check') && message.includes('external'))) {
+        return 'Execute supabase/feats/add-external-assembly-substatus-montagem-externa.sql no Supabase SQL Editor.';
     }
     return error?.message || 'Não foi possível atualizar o substatus do projeto.';
 }
@@ -175,6 +197,31 @@ function renderOrderProjectProductionSubstatusFlagHtml(openRow = null) {
     );
 }
 
+function renderOrderProjectExternalAssemblySubstatusFlagsHtml(openRows = []) {
+    const rows = Array.isArray(openRows) ? openRows : [];
+    if (!rows.length) return '';
+
+    const countByKind = {};
+    const sampleByKind = {};
+    rows.forEach(row => {
+        const kind = row?.kind;
+        if (!kind) return;
+        countByKind[kind] = (countByKind[kind] || 0) + 1;
+        if (!sampleByKind[kind]) sampleByKind[kind] = row;
+    });
+
+    return Object.entries(countByKind).map(([kind, count]) => {
+        const baseLabel = getOrderProjectExternalAssemblySubstatusLabel(kind);
+        const label = count > 1 ? `${baseLabel} (${count})` : baseLabel;
+        const sample = sampleByKind[kind];
+        const title = getOrderProjectSubstatusTagTitle(
+            'Substatus em montagem externa',
+            sample?.note
+        );
+        return renderOrderProjectSubstatusTagHtml(label, title, sample?.id);
+    }).join('');
+}
+
 function renderOrderProjectInternalAssemblySubstatusFlagsHtml(openRows = []) {
     const rows = Array.isArray(openRows) ? openRows : [];
     if (!rows.length) return '';
@@ -216,6 +263,14 @@ function applyInternalAssemblySubstatusOpenToProject(project, openRows = []) {
     project.internalAssemblyAwaitingOpen = openMontagem;
     project.internalAssemblyAwaitingOpenCount = openMontagem.length;
     project.internalAssemblyAwaitingOpenIds = openMontagem.map(row => row.id);
+    return project;
+}
+
+function applyExternalAssemblySubstatusOpenToProject(project, openRows = []) {
+    if (!project) return project;
+    const openRowsList = openRows || [];
+    project.externalAssemblySubstatusOpen = openRowsList;
+    project.externalAssemblySubstatusOpenCount = openRowsList.length;
     return project;
 }
 
@@ -273,6 +328,9 @@ function getOrderProjectOpenSubstatusFilterLabels(project) {
     (project.internalAssemblySubstatusOpen || []).forEach(row => {
         labels.push(getOrderProjectInternalAssemblySubstatusLabel(row.kind));
     });
+    (project.externalAssemblySubstatusOpen || []).forEach(row => {
+        labels.push(getOrderProjectExternalAssemblySubstatusLabel(row.kind));
+    });
     if (project.productionSubstatusOpen?.kind) {
         labels.push(getOrderProjectProductionSubstatusLabel(project.productionSubstatusOpen.kind));
     }
@@ -295,6 +353,12 @@ function renderOrderProjectOpenSubstatusFlagsHtml(project, options = {}) {
     if (resolved.productionSubstatusOpen?.kind) {
         const productionHtml = renderOrderProjectProductionSubstatusFlagHtml(resolved.productionSubstatusOpen);
         if (productionHtml) parts.push(productionHtml);
+    }
+    if (Number(resolved.externalAssemblySubstatusOpenCount) > 0) {
+        const extHtml = renderOrderProjectExternalAssemblySubstatusFlagsHtml(
+            resolved.externalAssemblySubstatusOpen
+        );
+        if (extHtml) parts.push(extHtml);
     }
     if (!parts.length) return '';
     return `<span class="order-project-substatus-flags inline-flex flex-wrap items-center gap-1">${parts.join('')}</span>`;
@@ -364,6 +428,36 @@ async function fetchOpenProductionSubstatusByProjectIds(projectIds = []) {
     return grouped;
 }
 
+async function fetchOpenExternalAssemblySubstatusByProjectIds(projectIds = []) {
+    const ids = [...new Set((projectIds || []).map(Number).filter(Boolean))];
+    const kinds = getOrderProjectExternalAssemblySubstatusKindList();
+    if (!ids.length || !kinds.length) return {};
+
+    const { data, error } = await supabaseClient
+        .from('OrderProjectSubstatus')
+        .select('id, orderProjectId, kind, startedAt, endedAt, note')
+        .in('orderProjectId', ids)
+        .in('kind', kinds)
+        .is('endedAt', null)
+        .order('startedAt', { ascending: true });
+
+    if (error) {
+        if (isOrderProjectSubstatusTableMissingError(error)) {
+            console.warn('fetchOpenExternalAssemblySubstatusByProjectIds:', formatOrderProjectSubstatusError(error));
+            return {};
+        }
+        throw error;
+    }
+
+    const grouped = {};
+    (data || []).forEach(row => {
+        const projectId = Number(row.orderProjectId);
+        if (!grouped[projectId]) grouped[projectId] = [];
+        grouped[projectId].push(row);
+    });
+    return grouped;
+}
+
 async function fetchOpenInternalAssemblySubstatusByProjectIds(projectIds = []) {
     const ids = [...new Set((projectIds || []).map(Number).filter(Boolean))];
     const kinds = getOrderProjectInternalAssemblySubstatusKindList();
@@ -406,10 +500,11 @@ async function attachOpenOrderProjectSubstatuses(projects = []) {
     if (!list.length) return list;
 
     const projectIds = list.map(project => project.id);
-    const [awaitingByProject, montagemByProject, productionByProject] = await Promise.all([
+    const [awaitingByProject, montagemByProject, productionByProject, externalByProject] = await Promise.all([
         fetchOpenAwaitingRequestByProjectIds(projectIds),
         fetchOpenInternalAssemblySubstatusByProjectIds(projectIds),
-        fetchOpenProductionSubstatusByProjectIds(projectIds)
+        fetchOpenProductionSubstatusByProjectIds(projectIds),
+        fetchOpenExternalAssemblySubstatusByProjectIds(projectIds)
     ]);
 
     list.forEach(project => {
@@ -421,8 +516,156 @@ async function attachOpenOrderProjectSubstatuses(projects = []) {
         const openMontagem = montagemByProject[Number(project.id)] || [];
         applyInternalAssemblySubstatusOpenToProject(project, openMontagem);
         applyProductionSubstatusOpenToProject(project, productionByProject[Number(project.id)] || null);
+        applyExternalAssemblySubstatusOpenToProject(
+            project,
+            externalByProject[Number(project.id)] || []
+        );
     });
     return list;
+}
+
+async function syncOrderProjectExternalAssemblySubstatusForProject(projectId) {
+    const id = Number(projectId);
+    if (!id) return null;
+
+    const grouped = await fetchOpenExternalAssemblySubstatusByProjectIds([id]);
+    const openRows = grouped[id] || [];
+
+    if (typeof orderProjectsCache !== 'undefined' && Array.isArray(orderProjectsCache)) {
+        const project = orderProjectsCache.find(item => Number(item.id) === id);
+        if (project) applyExternalAssemblySubstatusOpenToProject(project, openRows);
+    }
+
+    return openRows;
+}
+
+function buildExternalAssemblySubstatusAlreadyOpenMessage(kind) {
+    const label = getOrderProjectExternalAssemblySubstatusLabel(kind);
+    return `Já existe um substatus "${label}" em aberto. Encerre o atual antes de iniciar outro.`;
+}
+
+async function assertNoOpenExternalAssemblySubstatusOfKind(projectId, kind) {
+    const id = Number(projectId);
+    if (!id || !kind) return;
+
+    const grouped = await fetchOpenSubstatusRowsByProjectIds([id], kind);
+    if ((grouped[id] || []).length > 0) {
+        throw new Error(buildExternalAssemblySubstatusAlreadyOpenMessage(kind));
+    }
+}
+
+async function startOrderProjectExternalAssemblySubstatus(projectId, kind, note = null) {
+    const id = Number(projectId);
+    if (!id) throw new Error('Projeto inválido.');
+    if (!isOrderProjectExternalAssemblySubstatusKind(kind)) {
+        throw new Error('Tipo de substatus inválido.');
+    }
+
+    await assertNoOpenExternalAssemblySubstatusOfKind(id, kind);
+
+    const now = new Date().toISOString();
+    const { data, error } = await supabaseClient
+        .from('OrderProjectSubstatus')
+        .insert({
+            orderProjectId: id,
+            kind,
+            note: normalizeOrderProjectSubstatusNote(note),
+            startedAt: now,
+            startedById: currentUser?.id || null,
+            createdAt: now,
+            updatedAt: now
+        })
+        .select('id, orderProjectId, kind, startedAt, note')
+        .single();
+
+    if (error) {
+        if (isOrderProjectSubstatusDuplicateOpenError(error)) {
+            throw new Error(buildExternalAssemblySubstatusAlreadyOpenMessage(kind));
+        }
+        throw new Error(formatOrderProjectSubstatusError(error));
+    }
+
+    return data;
+}
+
+async function endOrderProjectExternalAssemblySubstatusById(substatusId, projectId = null) {
+    const id = Number(substatusId);
+    if (!id) throw new Error('Substatus inválido.');
+
+    const kinds = getOrderProjectExternalAssemblySubstatusKindList();
+    const now = new Date().toISOString();
+    let query = supabaseClient
+        .from('OrderProjectSubstatus')
+        .update({
+            endedAt: now,
+            endedById: currentUser?.id || null,
+            updatedAt: now
+        })
+        .eq('id', id)
+        .in('kind', kinds)
+        .is('endedAt', null);
+
+    if (projectId) {
+        query = query.eq('orderProjectId', Number(projectId));
+    }
+
+    const { data, error } = await query.select('id, kind, endedAt').maybeSingle();
+    if (error) throw new Error(formatOrderProjectSubstatusError(error));
+    if (!data) throw new Error('Não há substatus em aberto para encerrar.');
+    return data;
+}
+
+async function updateOrderProjectExternalAssemblySubstatusNote(substatusId, note, projectId = null) {
+    const id = Number(substatusId);
+    if (!id) throw new Error('Substatus inválido.');
+
+    const kinds = getOrderProjectExternalAssemblySubstatusKindList();
+    const now = new Date().toISOString();
+    let query = supabaseClient
+        .from('OrderProjectSubstatus')
+        .update({
+            note: normalizeOrderProjectSubstatusNote(note),
+            updatedAt: now
+        })
+        .eq('id', id)
+        .in('kind', kinds)
+        .is('endedAt', null);
+
+    if (projectId) {
+        query = query.eq('orderProjectId', Number(projectId));
+    }
+
+    const { data, error } = await query.select('id, kind, note, orderProjectId').maybeSingle();
+    if (error) throw new Error(formatOrderProjectSubstatusError(error));
+    if (!data) throw new Error('Não é possível alterar a observação de um substatus encerrado.');
+
+    const targetProjectId = Number(projectId || data.orderProjectId);
+    if (targetProjectId) {
+        await syncOrderProjectExternalAssemblySubstatusForProject(targetProjectId);
+        if (typeof refreshOrderProjectSubstatusFlagsInOrderList === 'function') {
+            refreshOrderProjectSubstatusFlagsInOrderList(targetProjectId);
+        }
+    }
+
+    return data;
+}
+
+async function assertNoOpenExternalAssemblySubstatusForMontagemExternaExit(projectId) {
+    const id = Number(projectId);
+    if (!id) return;
+
+    const grouped = await fetchOpenExternalAssemblySubstatusByProjectIds([id]);
+    const openRows = grouped[id] || [];
+    const openCount = openRows.length;
+    if (openCount > 0) {
+        const labels = [...new Set(openRows.map(row => getOrderProjectExternalAssemblySubstatusLabel(row.kind)))];
+        const detail = labels.length ? ` (${labels.join(', ')})` : '';
+        throw new Error(
+            openCount === 1
+                ? `Encerre o substatus em aberto${detail} antes de finalizar a montagem externa.`
+                : `Encerre os ${openCount} substatus em aberto${detail} antes de finalizar a montagem externa.`
+        );
+    }
 }
 
 async function startOrderProjectInternalAssemblySubstatus(projectId, kind, note = null) {
@@ -818,6 +1061,9 @@ function getOrderProjectSubstatusKindsForStatusName(statusName) {
     if (name === ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS) {
         return getOrderProjectProductionSubstatusKindList();
     }
+    if (name === ORDER_PROJECT_SUBSTATUS_MONTAGEM_EXTERNA_STATUS) {
+        return getOrderProjectExternalAssemblySubstatusKindList();
+    }
     return [];
 }
 
@@ -827,6 +1073,9 @@ function getOrderProjectSubstatusKindLabel(kind) {
     }
     if (isOrderProjectProductionSubstatusKind(kind)) {
         return getOrderProjectProductionSubstatusLabel(kind);
+    }
+    if (isOrderProjectExternalAssemblySubstatusKind(kind)) {
+        return getOrderProjectExternalAssemblySubstatusLabel(kind);
     }
     return getOrderProjectInternalAssemblySubstatusLabel(kind);
 }
@@ -900,6 +1149,11 @@ async function refreshSurfacesAfterOrderProjectSubstatusChange() {
         && typeof pendenciasActiveItem !== 'undefined' && pendenciasActiveItem === 'em-montagem') {
         await loadPendenciasEmMontagem();
     }
+    if (pendenciasVisible && typeof loadPendenciasMontagemExterna === 'function'
+        && typeof pendenciasActiveSection !== 'undefined' && pendenciasActiveSection === 'gestor-fabrica'
+        && typeof pendenciasActiveItem !== 'undefined' && pendenciasActiveItem === 'montagem-externa') {
+        await loadPendenciasMontagemExterna();
+    }
 
     const ordersView = document.getElementById('orders-view') || document.getElementById('dashboard-view');
     const ordersVisible = !ordersView || !ordersView.classList.contains('hidden');
@@ -939,7 +1193,9 @@ async function promptEndOrderProjectAwaitingRequest(project) {
 window.ORDER_PROJECT_SUBSTATUS_AWAITING_REQUEST = ORDER_PROJECT_SUBSTATUS_AWAITING_REQUEST;
 window.ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING = ORDER_PROJECT_SUBSTATUS_INTERNAL_ASSEMBLY_AWAITING;
 window.ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS = ORDER_PROJECT_SUBSTATUS_MONTAGEM_INTERNA_STATUS;
+window.ORDER_PROJECT_SUBSTATUS_MONTAGEM_EXTERNA_STATUS = ORDER_PROJECT_SUBSTATUS_MONTAGEM_EXTERNA_STATUS;
 window.ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS = ORDER_PROJECT_SUBSTATUS_EM_PRODUCAO_STATUS;
+window.ORDER_PROJECT_EXTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = ORDER_PROJECT_EXTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS;
 window.ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS = ORDER_PROJECT_PRODUCTION_SUBSTATUS_DEFINITIONS;
 window.ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS = ORDER_PROJECT_PRODUCTION_BENEFICIAMENTO_ACTIVE_KINDS;
 window.ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS = ORDER_PROJECT_INTERNAL_ASSEMBLY_SUBSTATUS_DEFINITIONS;
@@ -976,6 +1232,14 @@ window.startOrderProjectInternalAssemblyAwaiting = startOrderProjectInternalAsse
 window.endOrderProjectInternalAssemblySubstatusById = endOrderProjectInternalAssemblySubstatusById;
 window.endOrderProjectInternalAssemblyAwaitingById = endOrderProjectInternalAssemblyAwaitingById;
 window.assertNoOpenInternalAssemblySubstatusForExpedicao = assertNoOpenInternalAssemblySubstatusForExpedicao;
+window.getOrderProjectExternalAssemblySubstatusKindList = getOrderProjectExternalAssemblySubstatusKindList;
+window.getOrderProjectExternalAssemblySubstatusLabel = getOrderProjectExternalAssemblySubstatusLabel;
+window.renderOrderProjectExternalAssemblySubstatusFlagsHtml = renderOrderProjectExternalAssemblySubstatusFlagsHtml;
+window.startOrderProjectExternalAssemblySubstatus = startOrderProjectExternalAssemblySubstatus;
+window.updateOrderProjectExternalAssemblySubstatusNote = updateOrderProjectExternalAssemblySubstatusNote;
+window.endOrderProjectExternalAssemblySubstatusById = endOrderProjectExternalAssemblySubstatusById;
+window.syncOrderProjectExternalAssemblySubstatusForProject = syncOrderProjectExternalAssemblySubstatusForProject;
+window.assertNoOpenExternalAssemblySubstatusForMontagemExternaExit = assertNoOpenExternalAssemblySubstatusForMontagemExternaExit;
 window.promptStartOrderProjectAwaitingRequest = promptStartOrderProjectAwaitingRequest;
 window.promptEndOrderProjectAwaitingRequest = promptEndOrderProjectAwaitingRequest;
 window.getOrderProjectSubstatusKindsForStatusName = getOrderProjectSubstatusKindsForStatusName;

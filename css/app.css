@@ -6698,6 +6698,75 @@ body.is-mobile .eai-modal__footer--compact button {
     min-width: 7rem;
 }
 
+.eai-export-image-activity {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.35rem;
+    padding: 0.5rem 0.65rem;
+    background: #fff;
+}
+
+.eai-export-image-activity__project {
+    margin: 0 0 0.25rem;
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+
+.eai-export-image-activity__description {
+    margin: 0 0 0.35rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.35;
+}
+
+.eai-export-image-activity__response {
+    margin: 0 0 0.35rem;
+    font-size: 0.75rem;
+    color: #334155;
+    line-height: 1.35;
+}
+
+.eai-export-image-activity__response-label {
+    font-weight: 700;
+}
+
+.eai-export-image-activity__status {
+    margin: 0 0 0.35rem;
+    font-size: 0.65rem;
+    color: #64748b;
+}
+
+.eai-export-image-activity__images {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 8rem;
+}
+
+.eai-export-image-page__title {
+    margin-bottom: 0.5rem;
+}
+
+.eai-export-image-page__grid {
+    display: grid;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    min-height: 0;
+}
+
+.eai-export-image-page__grid--single {
+    grid-template-rows: minmax(0, 1fr);
+}
+
 .order-export-document {
     color: #0f172a;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -6892,12 +6961,108 @@ body.is-mobile .eai-modal__footer--compact button {
         page-break-before: always;
     }
 
-    body.eai-export-printing .order-export-card {
+    body.eai-export-printing .eai-export-first-page .order-export-card {
         break-inside: avoid-page;
         page-break-inside: avoid;
     }
 
-    body.eai-export-printing .eai-export-image {
+    body.eai-export-printing .eai-export-text-activities-section .order-export-card {
+        break-inside: auto;
+        page-break-inside: auto;
+    }
+
+    @page {
+        size: A4 portrait;
+        margin: 10mm;
+    }
+
+    body.eai-export-printing .eai-export-image-page {
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        height: 277mm;
+        max-height: 277mm;
+        min-height: 277mm;
+        overflow: hidden;
+        padding: 0;
+        break-after: page;
+        page-break-after: always;
+    }
+
+    body.eai-export-printing .eai-export-image-page:last-child {
+        break-after: auto;
+        page-break-after: auto;
+    }
+
+    body.eai-export-printing .eai-export-image-page__title {
+        flex: 0 0 auto;
+        margin-bottom: 3mm;
+    }
+
+    body.eai-export-printing .eai-export-image-page__grid {
+        flex: 1 1 0;
+        min-height: 0;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 3mm;
+        height: auto;
+    }
+
+    body.eai-export-printing .eai-export-image-page__grid--single {
+        grid-template-rows: minmax(0, 1fr);
+    }
+
+    body.eai-export-printing .eai-export-image-activity {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        max-height: 100%;
+        height: 100%;
+        overflow: hidden;
+        border-color: #cbd5e1;
+        padding: 2mm 2.5mm;
+        box-sizing: border-box;
+    }
+
+    body.eai-export-printing .eai-export-image-activity__project,
+    body.eai-export-printing .eai-export-image-activity__description {
+        flex: 0 0 auto;
+    }
+
+    body.eai-export-printing .eai-export-image-activity__description {
+        margin-bottom: 2mm;
+        font-size: 10pt;
+        line-height: 1.25;
+        display: -webkit-box;
+        -webkit-line-clamp: 4;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    body.eai-export-printing .eai-export-image-activity__images {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2mm;
+        overflow: hidden;
+    }
+
+    body.eai-export-printing .eai-export-image-activity__images .eai-export-image--page {
+        flex: 1 1 0;
+        min-height: 0;
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
+        margin: 0 auto;
+        object-fit: contain;
+        border-radius: 0.2rem;
+    }
+
+    body.eai-export-printing .eai-export-activities-table .eai-export-image {
         max-width: 42%;
         max-height: 140px;
     }

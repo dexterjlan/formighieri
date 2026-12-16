@@ -137,6 +137,9 @@ async function queryAppUserById(userId) {
 function applyImpersonatedUserUi() {
     updateUserImpersonationBanner();
 
+    if (typeof resetPendenciasBrowserNotificationBaseline === 'function') {
+        resetPendenciasBrowserNotificationBaseline();
+    }
     if (typeof scheduleAppDocumentTitlePendenciasCountRefresh === 'function') {
         scheduleAppDocumentTitlePendenciasCountRefresh(0);
     }

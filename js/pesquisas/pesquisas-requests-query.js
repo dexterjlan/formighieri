@@ -143,6 +143,10 @@ async function openPesquisasRequestDetail(requestId) {
         request = await attachRequestActivitiesToConv(request);
     }
 
+    if (request.orderId && typeof activeOrderId !== 'undefined') {
+        activeOrderId = request.orderId;
+    }
+
     if (typeof canEditConversation === 'function' && canEditConversation(request)) {
         await editConversation(id);
         return;

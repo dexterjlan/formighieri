@@ -88,6 +88,9 @@ async function enterApp(authUserId, authUser = null, options = {}) {
         if (typeof startAppSessionPolicyWatcher === 'function') {
             startAppSessionPolicyWatcher();
         }
+        if (typeof startPendenciasBrowserNotificationWatcher === 'function') {
+            startPendenciasBrowserNotificationWatcher();
+        }
         if (typeof tryShowAppVersionUpdateBanner === 'function') {
             tryShowAppVersionUpdateBanner();
         }
@@ -745,6 +748,9 @@ function bindAuthEvents() {
             if (typeof clearAppNavState === 'function') clearAppNavState();
             if (typeof clearAppSessionGrant === 'function') clearAppSessionGrant();
             if (typeof resetAppDocumentTitle === 'function') resetAppDocumentTitle();
+            if (typeof stopPendenciasBrowserNotificationWatcher === 'function') {
+                stopPendenciasBrowserNotificationWatcher();
+            }
             return;
         }
         if (event === 'PASSWORD_RECOVERY') {

@@ -1686,13 +1686,27 @@ async function hasUnfinishedExternalAssemblyInspectionForProject(orderProjectId)
 
 async function assertOrderProjectMontagemExternaExitAllowed(orderProjectId, projectLabel = 'este projeto') {
     const blocked = await hasUnfinishedExternalAssemblyInspectionForProject(orderProjectId);
-    if (!blocked) return true;
+    if (blocked) {
+        alertAppDialog(
+            `O projeto "${projectLabel}" possui vistoria de montagem externa não finalizada. Finalize todas as atividades ou exclua vistorias ainda abertas antes de sair de Montagem Externa.`,
+            { variant: 'warning', title: 'Vistoria pendente' }
+        );
+        return false;
+    }
 
-    alertAppDialog(
-        `O projeto "${projectLabel}" possui vistoria de montagem externa não finalizada. Finalize todas as atividades ou exclua vistorias ainda abertas antes de sair de Montagem Externa.`,
-        { variant: 'warning', title: 'Vistoria pendente' }
-    );
-    return false;
+    if (typeof assertNoOpenExternalAssemblySubstatusForMontagemExternaExit === 'function') {
+        try {
+            await assertNoOpenExternalAssemblySubstatusForMontagemExternaExit(orderProjectId);
+        } catch (error) {
+            alertAppDialog(
+                error.message || `Encerre os substatus em aberto de "${projectLabel}" antes de sair de Montagem Externa.`,
+                { variant: 'warning', title: 'Substatus pendente' }
+            );
+            return false;
+        }
+    }
+
+    return true;
 }
 
 async function recomputeExternalAssemblyInspectionStatuses(inspectionId) {
@@ -2844,9 +2858,34 @@ function mergeExternalAssemblyInspectionExportSnapshot(uiSnapshot, detail) {
     return { inspection, projects };
 }
 
-function renderExternalAssemblyInspectionExportImages(imageUrl, label) {
+function renderExternalAssemblyInspectionExportImages(imageUrl, label, extraClass = '') {
     if (!imageUrl) return '';
-    return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}" class="eai-export-image" loading="eager">`;
+    const imageClass = ['eai-export-image', extraClass].filter(Boolean).join(' ');
+    return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(label)}" class="${imageClass}" loading="eager">`;
+}
+
+function getExternalAssemblyInspectionExportActivityCreationUrls(activity) {
+    if (activity?.creationImageUrls?.length) {
+        return activity.creationImageUrls.filter(Boolean);
+    }
+    return activity?.creationImageUrl ? [activity.creationImageUrl] : [];
+}
+
+function externalAssemblyInspectionExportActivityHasImages(activity) {
+    return getExternalAssemblyInspectionExportActivityCreationUrls(activity).length > 0;
+}
+
+function collectExternalAssemblyInspectionExportImageActivities(projects = []) {
+    const items = [];
+    (projects || []).forEach(project => {
+        const projectMeta = project.orderProject || {};
+        const projectLabel = getExternalAssemblyInspectionProjectName(projectMeta);
+        (project.activities || []).forEach(activity => {
+            if (!externalAssemblyInspectionExportActivityHasImages(activity)) return;
+            items.push({ activity, projectLabel });
+        });
+    });
+    return items;
 }
 
 function eaiExportEmptyMessage(message) {
@@ -2914,6 +2953,55 @@ function renderExternalAssemblyInspectionInspectionSummaryHtml(inspection) {
     `;
 }
 
+function renderExternalAssemblyInspectionExportTextActivityRow(activity) {
+    return `
+        <tr class="eai-export-activity-row">
+            <td class="eai-export-col-activity">
+                <p class="eai-export-activity-text">${escapeHtml(activity.description || '—')}</p>
+            </td>
+        </tr>
+    `;
+}
+
+function renderExternalAssemblyInspectionExportImageActivity(activity, projectLabel) {
+    const creationUrls = getExternalAssemblyInspectionExportActivityCreationUrls(activity);
+    const imageBlocks = creationUrls
+        .map((url, index) => renderExternalAssemblyInspectionExportImages(
+            url,
+            `Imagem da atividade ${index + 1}`,
+            'eai-export-image--page'
+        ))
+        .join('');
+
+    return `
+        <article class="eai-export-image-activity">
+            <p class="eai-export-image-activity__project">${escapeHtml(projectLabel)}</p>
+            <p class="eai-export-image-activity__description">${escapeHtml(activity.description || '—')}</p>
+            <div class="eai-export-image-activity__images">${imageBlocks}</div>
+        </article>
+    `;
+}
+
+function renderExternalAssemblyInspectionExportImagePages(imageItems = []) {
+    if (!imageItems.length) return '';
+
+    const pages = [];
+    for (let index = 0; index < imageItems.length; index += 2) {
+        pages.push(imageItems.slice(index, index + 2));
+    }
+
+    return pages.map((pageItems, pageIndex) => `
+        <section class="eai-export-image-page order-export-section--page-break">
+            ${pageIndex === 0
+        ? '<h2 class="order-export-section__title eai-export-image-page__title">Atividades com imagem na criação</h2>'
+        : ''}
+            <div class="eai-export-image-page__grid ${pageItems.length === 1 ? 'eai-export-image-page__grid--single' : ''}">
+                ${pageItems.map(item => renderExternalAssemblyInspectionExportImageActivity(item.activity, item.projectLabel)).join('')}
+            </div>
+        </section>
+    `).join('');
+}
+
 function renderExternalAssemblyInspectionExportHtml(snapshot, order = null) {
     const { inspection, projects } = snapshot;
     const orderCode = order?.orderCode || '';
@@ -2923,48 +3011,20 @@ function renderExternalAssemblyInspectionExportHtml(snapshot, order = null) {
         ? `<p class="order-export-note">${escapeHtml(inspection.observation)}</p>`
         : eaiExportEmptyMessage('Sem observação.');
 
-    const projectsHtml = (projects || []).map((project, index) => {
+    const projectsHtml = (projects || []).map(project => {
         const projectMeta = project.orderProject || {};
         const projectLabel = getExternalAssemblyInspectionProjectName(projectMeta);
         const projectStatus = formatExternalAssemblyInspectionStatus(project.status);
 
-        const rows = (project.activities || []).map(activity => {
-            const doneCell = formatExternalAssemblyInspectionExportDoneCell(activity);
-            const approvedCell = formatExternalAssemblyInspectionExportApprovedCell(activity);
-            const responseText = String(activity.responseComment || '').trim() || '—';
-            const creationUrls = (activity.creationImageUrls && activity.creationImageUrls.length)
-                ? activity.creationImageUrls
-                : (activity.creationImageUrl ? [activity.creationImageUrl] : []);
-            const creationImg = creationUrls
-                .map((url, index) => renderExternalAssemblyInspectionExportImages(
-                    url,
-                    `Imagem da atividade ${index + 1}`
-                ))
-                .join('');
-            const responseImg = renderExternalAssemblyInspectionExportImages(
-                activity.responseImageUrl,
-                'Imagem da resposta'
-            );
+        const textActivities = (project.activities || [])
+            .filter(activity => !externalAssemblyInspectionExportActivityHasImages(activity));
 
-            return `
-                <tr class="eai-export-activity-row">
-                    <td class="eai-export-col-activity">
-                        <p class="eai-export-activity-text">${escapeHtml(activity.description || '—')}</p>
-                        ${creationImg ? `<div class="eai-export-cell-images">${creationImg}</div>` : ''}
-                    </td>
-                    <td class="eai-export-col-done">${doneCell}</td>
-                    <td class="eai-export-col-approved">${approvedCell}</td>
-                    <td class="eai-export-col-response">
-                        <p class="eai-export-response-text">${escapeHtml(responseText)}</p>
-                        ${responseImg ? `<div class="eai-export-cell-images">${responseImg}</div>` : ''}
-                    </td>
-                </tr>
-            `;
-        }).join('');
+        if (!textActivities.length) return '';
 
-        const pageBreakClass = index > 0 ? ' order-export-section--page-break' : '';
+        const rows = textActivities.map(activity => renderExternalAssemblyInspectionExportTextActivityRow(activity)).join('');
+
         return `
-            <section class="order-export-card eai-export-project-card${pageBreakClass}">
+            <section class="order-export-card eai-export-project-card">
                 <div class="eai-export-project-head">
                     <h3 class="order-export-subheading">${escapeHtml(projectLabel)}</h3>
                     <span class="eai-export-pill eai-export-pill--status">${escapeHtml(projectStatus)}</span>
@@ -2973,38 +3033,48 @@ function renderExternalAssemblyInspectionExportHtml(snapshot, order = null) {
                     <thead>
                         <tr>
                             <th>Atividade</th>
-                            <th class="eai-export-th-narrow">Realizado</th>
-                            <th class="eai-export-th-medium">Aprovado por</th>
-                            <th>Resposta do gestor</th>
                         </tr>
                     </thead>
                     <tbody>
-                        ${rows || `<tr><td colspan="4">${eaiExportEmptyMessage('Sem atividades.')}</td></tr>`}
+                        ${rows}
                     </tbody>
                 </table>
             </section>
         `;
-    }).join('');
+    }).filter(Boolean).join('');
+
+    const textActivitiesSection = projectsHtml
+        ? `
+            <section class="order-export-section eai-export-text-activities-section">
+                <h2 class="order-export-section__title">Atividades sem imagem</h2>
+                ${projectsHtml}
+            </section>
+        `
+        : '';
+
+    const imagePagesHtml = renderExternalAssemblyInspectionExportImagePages(
+        collectExternalAssemblyInspectionExportImageActivities(projects)
+    );
 
     return `
         <div class="order-export-document eai-export-document">
-            <header class="order-export-header eai-export-header">
-                <h1 class="order-export-header__title">Vistoria de Montagem Externa</h1>
-                <p class="order-export-header__meta eai-export-header__primary">
-                    ${escapeHtml(orderCode)}${clientName ? ` · ${escapeHtml(clientName)}` : ''}
-                </p>
-            </header>
-            ${renderExternalAssemblyInspectionInspectionSummaryHtml(inspection)}
-            <section class="order-export-section">
-                <h2 class="order-export-section__title">Observação</h2>
-                <div class="order-export-card">
-                    ${observationBlock}
-                </div>
+            <section class="eai-export-first-page">
+                <header class="order-export-header eai-export-header">
+                    <h1 class="order-export-header__title">Vistoria de Montagem Externa</h1>
+                    <p class="order-export-header__meta eai-export-header__primary">
+                        ${escapeHtml(orderCode)}${clientName ? ` · ${escapeHtml(clientName)}` : ''}
+                    </p>
+                </header>
+                ${renderExternalAssemblyInspectionInspectionSummaryHtml(inspection)}
+                <section class="order-export-section">
+                    <h2 class="order-export-section__title">Observação</h2>
+                    <div class="order-export-card">
+                        ${observationBlock}
+                    </div>
+                </section>
+                ${textActivitiesSection || `<section class="order-export-section"><p class="order-export-empty">Nenhuma atividade sem imagem.</p></section>`}
             </section>
-            <section class="order-export-section">
-                <h2 class="order-export-section__title">Projetos e atividades</h2>
-                ${projectsHtml || eaiExportEmptyMessage('Nenhum projeto na vistoria.')}
-            </section>
+            ${imagePagesHtml}
         </div>
     `;
 }

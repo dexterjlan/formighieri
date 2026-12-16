@@ -604,6 +604,9 @@ function bindOrderProjectMontagemEvents() {
     if (typeof bindOrderProjectMontagemSubstatusEvents === 'function') {
         bindOrderProjectMontagemSubstatusEvents();
     }
+    if (typeof bindOrderProjectMontagemExternaSubstatusEvents === 'function') {
+        bindOrderProjectMontagemExternaSubstatusEvents();
+    }
 
     document.getElementById('order-project-montagem-inicio-cancel')
         ?.addEventListener('click', closeOrderProjectMontagemInicioModal);

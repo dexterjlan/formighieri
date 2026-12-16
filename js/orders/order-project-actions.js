@@ -476,6 +476,8 @@ function getOrderProjectActions(project, context = {}) {
     } else if (statusName === 'Aguardando Aprovação' && approvalCtx) {
         const canApprove = typeof canApproveCommercialApproval === 'function'
             && canApproveCommercialApproval(approvalCtx);
+        const canRevision = typeof canRequestNewRevision === 'function'
+            && canRequestNewRevision(approvalCtx, statusName);
         const canCommercialRev = typeof canAccessCommercialRevision === 'function'
             && canAccessCommercialRevision(approvalCtx);
 
@@ -483,6 +485,12 @@ function getOrderProjectActions(project, context = {}) {
             id: 'approve',
             label: 'Aprovar',
             enabled: canApprove,
+            approvalId: approvalCtx.id
+        });
+        actions.push({
+            id: 'revision',
+            label: 'Solicitar Revisão Técnica',
+            enabled: canRevision,
             approvalId: approvalCtx.id
         });
         if (canCommercialRev) {
@@ -703,6 +711,19 @@ function getOrderProjectActions(project, context = {}) {
         });
     }
 
+    if (statusName === 'Montagem Externa'
+        && typeof canManageOrderProjectExternalAssemblySubstatus === 'function'
+        && canManageOrderProjectExternalAssemblySubstatus(project)) {
+        actions.push({
+            id: 'montagem-ext-substatus',
+            label: 'Substatus',
+            enabled: true,
+            projectId: project.id,
+            projectName: project.name || '',
+            buttonClass: 'bg-amber-600 text-white hover:bg-amber-700'
+        });
+    }
+
     if (typeof canShowOrderProjectFinalizarEntregaTecnicaAction === 'function'
         && canShowOrderProjectFinalizarEntregaTecnicaAction(project)) {
         actions.push({
@@ -865,6 +886,11 @@ async function handleOrderProjectAction(button) {
                 await iniciarMontagemExternaForProject(projectId, {
                     onSuccess: () => refreshOrderProjectListAfterAction()
                 });
+            }
+            break;
+        case 'montagem-ext-substatus':
+            if (typeof openOrderProjectMontagemExternaSubstatusModal === 'function' && projectId) {
+                await openOrderProjectMontagemExternaSubstatusModal(projectId, projectName);
             }
             break;
         case 'finalizar-montagem-ext':

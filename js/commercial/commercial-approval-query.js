@@ -121,7 +121,6 @@ async function searchCommercialApprovalsQuery() {
         const isWaitingApproval = r.status === 'Aguardando Aprovação';
         const showApprove = isWaitingApproval && canApproveCommercialApproval(r);
         const showRequestRevision = isWaitingApproval
-            && (isOrderProjectEmRevisaoComercialConsStatus(projectStatusName) || !projectStatusName)
             && typeof canRequestNewRevision === 'function'
             && canRequestNewRevision(r, projectStatusName);
         const actionButtons = [];

@@ -124,11 +124,51 @@ function canRequestNewRevision(approval, projectStatusName = null) {
     if (!canUserExecute) return false;
 
     const status = projectStatusName || (typeof getCommercialApprovalProjectStatusName === 'function' ? getCommercialApprovalProjectStatusName(approval) : '');
+    if (status === 'Aguardando Aprovação') {
+        return true;
+    }
     if (status) {
         return isOrderProjectEmRevisaoComercialConsStatus(status);
     }
 
+    if (approval?.status === 'Aguardando Aprovação') {
+        return true;
+    }
+
     return isCommercialApprovalEmRevisaoComercialConsStatus(approval?.status);
+}
+
+function shouldApplyTechnicalRevisionProjectStatusAfterSave(approval, { createdRevision = false } = {}) {
+    if (currentRevisionType !== 'tecnica' || !approval) {
+        return false;
+    }
+
+    const projectStatusName = typeof getCommercialApprovalProjectStatusName === 'function'
+        ? getCommercialApprovalProjectStatusName(approval)
+        : '';
+
+    if (projectStatusName && isOrderProjectEmRevisaoComercialProjStatus(projectStatusName)) {
+        return false;
+    }
+
+    if (createdRevision || isCreatingNewTecnicaRevision(approval)) {
+        return true;
+    }
+
+    return projectStatusName === 'Aguardando Aprovação'
+        || approval?.status === 'Aguardando Aprovação'
+        || isOrderProjectEmRevisaoComercialConsStatus(projectStatusName);
+}
+
+async function applyTechnicalRevisionProjectStatusIfNeeded(approval, options = {}) {
+    if (!shouldApplyTechnicalRevisionProjectStatusAfterSave(approval, options)) {
+        return;
+    }
+    if (typeof applyEmRevisaoStatusForCommercialApproval !== 'function') {
+        return;
+    }
+
+    await applyEmRevisaoStatusForCommercialApproval(approval, { skipEmail: true });
 }
 
 function canSendBackToApproval(approval) {
@@ -550,6 +590,7 @@ async function openCommercialRevisionModal(approvalId, revisionType = 'tecnica',
         if (forceNew) {
             if (!canRequestNewRevision(approval)) return;
         } else if (!canOpenRevisionModal(approval)) {
+            alertAppDialog('Não é possível solicitar revisão técnica para esta aprovação no status atual.');
             return;
         }
     }
@@ -836,12 +877,6 @@ async function persistCommercialRevision() {
 
         revisionId = revision.id;
         editingRevisionId = revisionId;
-
-        if (createdRevision && currentRevisionType === 'tecnica') {
-            if (typeof applyEmRevisaoStatusForCommercialApproval === 'function') {
-                await applyEmRevisaoStatusForCommercialApproval(approval, { skipEmail: true });
-            }
-        }
     }
 
     if (revisionId && revisionLoadedActivityIds.length && typeof deleteRemovedRevisionActivities === 'function') {
@@ -900,6 +935,13 @@ async function persistCommercialRevision() {
     }
 
     await updateRevisionRecord(revisionId, {});
+
+    try {
+        await applyTechnicalRevisionProjectStatusIfNeeded(approval, { createdRevision });
+    } catch (statusError) {
+        alertAppDialog(statusError?.message || 'Erro ao atualizar o status do projeto para revisão técnica.');
+        return { ok: false };
+    }
 
     revisionLoadedActivityIds = activities.map(activity => activity.id).filter(Boolean);
 

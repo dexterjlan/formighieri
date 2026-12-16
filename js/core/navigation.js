@@ -381,6 +381,12 @@ async function restoreAppNavState() {
             case 'pesquisas':
                 await restorePesquisasView(state);
                 return true;
+            case 'acompanhamento':
+                if (typeof showAcompanhamento === 'function') {
+                    showAcompanhamento();
+                    return true;
+                }
+                return false;
             case 'view3d':
                 if (typeof restoreView3dView === 'function') {
                     await restoreView3dView(state);
@@ -513,6 +519,7 @@ const INSTALLER_HIDDEN_MAIN_NAV_IDS = [
     'btn-programacao-montagem',
     'btn-pendencias',
     'btn-pesquisas',
+    'btn-acompanhamento',
     'btn-gestao',
     'btn-performance',
     'btn-system-settings'
@@ -586,6 +593,7 @@ function updateAdminNav() {
     if (typeof updateGestaoCadastrosNavVisibility === 'function') updateGestaoCadastrosNavVisibility();
     if (typeof updatePendenciasNav === 'function') updatePendenciasNav();
     if (typeof updatePesquisasNav === 'function') updatePesquisasNav();
+    if (typeof updateAcompanhamentoNav === 'function') updateAcompanhamentoNav();
     if (typeof updateView3dNav === 'function') updateView3dNav();
     if (typeof updateProgramacoesNav === 'function') updateProgramacoesNav();
     if (typeof updateRequisicoesNav === 'function') updateRequisicoesNav();
@@ -614,6 +622,7 @@ const APP_MOBILE_TOPBAR_TITLES = {
     performance: 'Performance',
     pendencias: 'Pendências',
     pesquisas: 'Pesquisas',
+    acompanhamento: 'Acompanhamento',
     view3d: '3D',
     settings: 'Configurações'
 };
@@ -636,6 +645,7 @@ function updateMainNavActive(activeView) {
         performance: document.getElementById('btn-performance'),
         pendencias: document.getElementById('btn-pendencias'),
         pesquisas: document.getElementById('btn-pesquisas'),
+        acompanhamento: document.getElementById('btn-acompanhamento'),
         view3d: document.getElementById('btn-view3d'),
         settings: document.getElementById('btn-system-settings')
     };
@@ -724,6 +734,7 @@ function hideSubViews() {
     document.getElementById("fabrica-view")?.classList.add("hidden");
     document.getElementById("pendencias-view").classList.add("hidden");
     document.getElementById("pesquisas-view")?.classList.add("hidden");
+    document.getElementById("acompanhamento-view")?.classList.add("hidden");
     document.getElementById("view3d-view")?.classList.add("hidden");
 }
 

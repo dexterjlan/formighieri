@@ -486,7 +486,9 @@ function renderPendenciasConsultorAguardandoAprovacaoList(projects, approvalsByP
             && typeof canApproveCommercialApproval === 'function'
             && canApproveCommercialApproval(approval);
         const showRequestRevision = approval
-            && (isOrderProjectEmRevisaoComercialConsStatus(projectStatusName) || isEmRevisaoComercialView)
+            && (isOrderProjectEmRevisaoComercialConsStatus(projectStatusName)
+                || projectStatusName === 'Aguardando Aprovação'
+                || isEmRevisaoComercialView)
             && typeof canRequestNewRevision === 'function'
             && canRequestNewRevision(approval, projectStatusName);
         const canCommercialRevision = approval

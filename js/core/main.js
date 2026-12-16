@@ -141,6 +141,7 @@ function initAppEvents() {
         bindGestaoOrderProjectApplianceTypeEvents();
     }
     bindPesquisasEvents();
+    if (typeof bindAcompanhamentoEvents === 'function') bindAcompanhamentoEvents();
     if (typeof bindView3dEvents === 'function') bindView3dEvents();
     bindUsersAdminEvents();
     if (typeof bindUserImpersonationEvents === 'function') {

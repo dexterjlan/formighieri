@@ -523,6 +523,9 @@ async function refreshAppDocumentTitlePendenciasCount() {
         try {
             const total = await fetchPendenciasUserTotalCount();
             applyAppDocumentTitle(total);
+            if (typeof handlePendenciasUserTotalCountForBrowserNotification === 'function') {
+                handlePendenciasUserTotalCountForBrowserNotification(total);
+            }
         } catch (error) {
             console.warn('refreshAppDocumentTitlePendenciasCount:', error);
         } finally {
