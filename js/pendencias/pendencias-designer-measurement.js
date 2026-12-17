@@ -453,13 +453,13 @@ async function openPendenciasNovaMedicao(orderId) {
 }
 
 async function openPendenciasNovaConferencia(orderId) {
-    if (!canCreateAsAdminOrConferente()) {
+    activeOrderId = Number(orderId);
+    if (!activeOrderId) return;
+
+    if (typeof canCreateAnteprojetoConference === 'function' && !canCreateAnteprojetoConference()) {
         alertAppDialog('Sem permissão para criar conferência.', { variant: 'warning', title: 'Aviso' });
         return;
     }
-
-    activeOrderId = Number(orderId);
-    if (!activeOrderId) return;
 
     if (typeof loadAnteprojetoConferences === 'function') {
         await loadAnteprojetoConferences(activeOrderId);

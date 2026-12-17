@@ -356,7 +356,7 @@ async function openPreliminaryDesignModal(conferenceId = null) {
     }
 
     if (!conferenceId && !canCreateAnteprojetoConference()) {
-        alertAppDialog('Somente Admin ou usuários marcados como Conferente podem criar conferências de anteprojeto.', { variant: 'warning', title: 'Aviso' });
+        alertAppDialog('Somente Admin, Gestor comercial ou usuários marcados como Conferente podem criar conferências de anteprojeto.', { variant: 'warning', title: 'Aviso' });
         return;
     }
 

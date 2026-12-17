@@ -312,6 +312,7 @@ function canViewAnteprojetoConference(conference) {
 
 function canCreateAnteprojetoConference() {
     if (!activeOrderId) return false;
+    if (typeof isGestorComercial === 'function' && isGestorComercial()) return true;
     return canCreateAsAdminOrConferente();
 }
 
@@ -322,6 +323,9 @@ function canEditAnteprojetoConference(conference) {
     }
     if (currentUser?.role === 'Admin') return true;
     if (isAnteprojetoConferenceDraft(conference) && typeof isConferente === 'function' && isConferente()) {
+        return !conference.createdById || Number(conference.createdById) === Number(currentUser.id);
+    }
+    if (isAnteprojetoConferenceDraft(conference) && typeof isGestorComercial === 'function' && isGestorComercial()) {
         return !conference.createdById || Number(conference.createdById) === Number(currentUser.id);
     }
     return currentUser?.role === 'Projetista' && conference.designerId === currentUser.id;
@@ -815,15 +819,15 @@ async function fetchPreliminaryDesignConferenceContextByProjectIds(projectIds, o
 }
 
 async function openOrderProjectConferenciaModal(projectId, orderId = activeOrderId) {
-    if (!canCreateAnteprojetoConference()) {
-        alertAppDialog('Sem permissão para criar conferência.', { variant: 'warning', title: 'Aviso' });
-        return;
-    }
-
     const normalizedOrderId = Number(orderId);
     if (!normalizedOrderId) return;
 
     activeOrderId = normalizedOrderId;
+
+    if (!canCreateAnteprojetoConference()) {
+        alertAppDialog('Sem permissão para criar conferência.', { variant: 'warning', title: 'Aviso' });
+        return;
+    }
 
     if (typeof loadPreliminaryDesignConferences === 'function') {
         await loadPreliminaryDesignConferences(normalizedOrderId);
