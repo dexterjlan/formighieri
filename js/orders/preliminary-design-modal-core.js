@@ -1,11 +1,34 @@
+function isAnteprojetoConferenceDesignerFixedToCurrentUser() {
+    if (currentUser?.role === 'Projetista') return true;
+    return typeof isGestorComercial === 'function' && isGestorComercial();
+}
+
 async function populateAnteprojetoDesignerSelect(selectedId = null, locked = false) {
     const select = document.getElementById('anteprojeto-designer');
     const wrap = document.getElementById('anteprojeto-designer-wrap');
     if (!select || !wrap) return;
 
-    if (currentUser?.role === 'Projetista') {
-        select.innerHTML = `<option value="${currentUser.id}">${escapeHtml(currentUser.name)}</option>`;
-        select.value = String(currentUser.id);
+    if (isAnteprojetoConferenceDesignerFixedToCurrentUser()) {
+        const resolvedId = Number(selectedId) || Number(currentUser?.id);
+        let displayName = Number(resolvedId) === Number(currentUser?.id)
+            ? (currentUser?.name || '')
+            : '';
+
+        if (!displayName && resolvedId) {
+            const { data: selectedUser } = await supabaseClient
+                .from('appUsers')
+                .select('name')
+                .eq('id', resolvedId)
+                .maybeSingle();
+            displayName = selectedUser?.name || '';
+        }
+
+        if (!displayName) {
+            displayName = currentUser?.name || 'Gestor comercial';
+        }
+
+        select.innerHTML = `<option value="${resolvedId}">${escapeHtml(displayName)}</option>`;
+        select.value = String(resolvedId);
         select.disabled = true;
         wrap.classList.remove('hidden');
         return;
@@ -78,7 +101,7 @@ function setAnteprojetoModalFields(conference, options = {}) {
 
     const designerEl = document.getElementById('anteprojeto-designer');
     if (designerEl) {
-        const lockDesigner = currentUser?.role === 'Projetista' || Boolean(conference);
+        const lockDesigner = isAnteprojetoConferenceDesignerFixedToCurrentUser() || Boolean(conference);
         designerEl.disabled = structureDisabled || lockDesigner;
     }
 

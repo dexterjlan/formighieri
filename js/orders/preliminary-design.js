@@ -328,7 +328,14 @@ function canEditAnteprojetoConference(conference) {
     if (isAnteprojetoConferenceDraft(conference) && typeof isGestorComercial === 'function' && isGestorComercial()) {
         return !conference.createdById || Number(conference.createdById) === Number(currentUser.id);
     }
-    return currentUser?.role === 'Projetista' && conference.designerId === currentUser.id;
+    if (currentUser?.role === 'Projetista' && Number(conference.designerId) === Number(currentUser.id)) {
+        return true;
+    }
+    if (typeof isGestorComercial === 'function' && isGestorComercial()
+        && Number(conference.designerId) === Number(currentUser.id)) {
+        return isAnteprojetoConferenceDraft(conference);
+    }
+    return false;
 }
 
 function canExtendAnteprojetoConferenceStructure(conference) {
