@@ -9452,3 +9452,57 @@ body.deal-won-celebration-open {
 .order-project-descriptive-quill .ql-snow .ql-toolbar button.ql-active .ql-fill {
     fill: #0f766e;
 }
+
+.order-project-descriptive-history-html {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    background: #f8fafc;
+    padding: 0.75rem 0.85rem;
+    max-height: min(42vh, 360px);
+    overflow-y: auto;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: #334155;
+    word-break: break-word;
+}
+
+.order-project-descriptive-history-html--current {
+    background: #f0fdfa;
+    border-color: #99f6e4;
+}
+
+.order-project-descriptive-history-html:empty::before {
+    content: '(sem conteúdo)';
+    color: #94a3b8;
+    font-style: italic;
+}
+
+.order-project-descriptive-history-html p,
+.order-project-descriptive-history-html ul,
+.order-project-descriptive-history-html ol {
+    margin: 0.35em 0;
+}
+
+.order-project-descriptive-history-item--selected {
+    border-color: #14b8a6 !important;
+    background: #f0fdfa !important;
+    box-shadow: 0 0 0 1px #14b8a6;
+}
+
+.order-project-descriptive-history-diff {
+    background: #fff;
+    white-space: pre-wrap;
+}
+
+.order-project-descriptive-diff-del {
+    background: #fee2e2;
+    color: #9f1239;
+    text-decoration: line-through;
+}
+
+.order-project-descriptive-diff-ins {
+    background: #dcfce7;
+    color: #166534;
+    text-decoration: underline;
+    text-decoration-color: #22c55e;
+}
