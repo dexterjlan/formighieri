@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = '1.0.190';
+const APP_CACHE_VERSION = '1.0.191';
 
 const AUTH_PARTIALS = [
     'partials/login.html',
